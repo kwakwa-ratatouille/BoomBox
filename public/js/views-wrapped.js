@@ -49,17 +49,17 @@ const DESIGNS = {
     { bg: '#1d0b3b', bg2: '#1d0b3b', fg: '#ffffff', shape: '#2ef28b', alt: '#b07cf7' },
   ] },
   // Année : le grand Wrapped, dégradés vifs et toutes les formes
+  // Année : le grand récap, pensé pour les stories : fonds profonds et dégradés riches, une couleur vive par carte,
+  // texte blanc toujours lisible (avant : aplats rose / orange / jaune criards avec texte foncé)
   year: { shapes: ['blobs', 'rings', 'stripes', 'squares', 'waves', 'sun'], palettes: [
-    { bg: '#b07cf7', bg2: '#ff4d8d', fg: '#14002e', shape: '#f5d33f', alt: '#22d3ee' },
-    { bg: '#1e1b4b', bg2: '#4c1d95', fg: '#ffffff', shape: '#22d3ee', alt: '#ff4d8d' },
-    { bg: '#ff4d8d', bg2: '#ff9f2e', fg: '#1a0010', shape: '#f5d33f', alt: '#1e1b4b' },
-    { bg: '#0f3d2e', bg2: '#14532d', fg: '#c6ff4d', shape: '#c6ff4d', alt: '#ff4d8d' },
-    { bg: '#f5d33f', bg2: '#ff9f2e', fg: '#1a1400', shape: '#7c3aed', alt: '#ff4d8d' },
-    { bg: '#111111', bg2: '#2a2a2a', fg: '#ffffff', shape: '#b07cf7', alt: '#22d3ee' },
-    { bg: '#22d3ee', bg2: '#7c3aed', fg: '#04212a', shape: '#ff4d8d', alt: '#fff36b' },
-    { bg: '#0b0618', bg2: '#3b0d5c', fg: '#ffffff', shape: '#ff2bd6', alt: '#ffd34d' },
-    { bg: '#000000', bg2: '#161616', fg: '#ffd34d', shape: '#ffd34d', alt: '#b07cf7' },
-    { bg: '#03140f', bg2: '#0c3b2e', fg: '#d6ff7a', shape: '#2ef28b', alt: '#ff9f2e' },
+    { bg: '#120a2a', bg2: '#3a1d7a', fg: '#ffffff', shape: '#b07cf7', alt: '#9ffcff' },
+    { bg: '#0b1026', bg2: '#1d3a8a', fg: '#ffffff', shape: '#5ad1ff', alt: '#ffd34d' },
+    { bg: '#1a0a1f', bg2: '#5a1446', fg: '#ffffff', shape: '#ff5fa2', alt: '#ffd34d' },
+    { bg: '#06161a', bg2: '#0e4a4a', fg: '#ffffff', shape: '#2ef2c0', alt: '#b07cf7' },
+    { bg: '#141414', bg2: '#2b2140', fg: '#ffffff', shape: '#c6ff4d', alt: '#b07cf7' },
+    { bg: '#1b0f05', bg2: '#5a2a0a', fg: '#ffffff', shape: '#ff9f2e', alt: '#9ffcff' },
+    { bg: '#0d0b2b', bg2: '#4b2bd6', fg: '#ffffff', shape: '#9ffcff', alt: '#ff5fa2' },
+    { bg: '#0a0a12', bg2: '#26164a', fg: '#ffd34d', shape: '#ffd34d', alt: '#b07cf7' },
   ] },
 };
 // Graine de la période (jour, n° de semaine, mois, année) : change les couleurs et les formes d'une fois sur l'autre
@@ -179,6 +179,9 @@ function vary(cards, s, { seed, tag, p, favHour }) {
     } else if (c.kind === 'hero') {
       c.kicker = pickFrom([c.kicker, `${c.kicker} 🔥`, 'Le son qui a tourné en boucle 🔁', 'Ton hymne du moment 🎶'], seed, k);
       c.style = 'plasma';
+    } else if (c.kind === 'deck') {
+      c.kicker = pickFrom(['Ton top artistes', 'Ta collection de l’année ⭐', 'Ton équipe de choc 🃏', 'Tes 5 cartes maîtresses 🃏'], seed, k);
+      c.style = 'rings';
     } else if (c.kind === 'list') {
       c.kicker = /artistes/.test(c.kicker)
         ? pickFrom(['Tes artistes préférés', 'Ton podium 🏅', 'Ton top 5 artistes ⭐', 'Ceux qui t’ont suivi partout 👣'], seed, k)
@@ -210,13 +213,13 @@ function buildCards(s, range, period, seedOverride = null) {
     { kind: 'number', kicker: `${tag[0].toUpperCase()}${tag.slice(1)}, tu as écouté`, num: s.minutes, unit: 'minutes', sub: `soit ${s.minutes >= 1440 ? plural(Math.round(s.minutes / 1440), 'jour') : `${Math.max(1, Math.round(s.minutes / 60))} h`} de musique, en ${plural(s.plays, 'écoute')}` },
     a1 && { kind: 'collect', kicker: 'Ton artiste n°1', big: a1.artist.name, img: a1.thumb, round: true, year: new Date(range.since || Date.now()).getFullYear(), label: period === 'year' ? 'Wrapped' : 'Récap',
       stats: [['Écoutes', fmtN(a1.count)], ['Part de ton écoute', `${Math.max(1, Math.round((a1.seconds / 60 / Math.max(1, s.minutes)) * 100))} %`]], sub: `${fmtN(a1.seconds / 60)} minutes ensemble` },
-    s.topArtists.length > 1 && { kind: 'list', kicker: 'Tes artistes préférés', items: s.topArtists.slice(0, 5).map((a) => ({ title: a.artist.name, sub: plural(a.count, 'écoute'), img: a.thumb, round: true })) },
+    s.topArtists.length > 1 && { kind: 'deck', kicker: 'Ton top artistes', items: s.topArtists.slice(0, 5).map((a) => ({ title: a.artist.name, sub: plural(a.count, 'écoute'), count: a.count, img: a.thumb, round: true })) },
     t1 && { kind: 'hero', kicker: period === 'year' ? "Ton titre de l'année" : 'Ton titre n°1', big: t1.track.title, img: t1.track.thumb, sub: `${names(t1.track)} · ${plural(t1.count, 'écoute')}`, play: true },
     s.topTracks.length > 1 && { kind: 'list', kicker: 'Tes titres préférés', items: s.topTracks.slice(0, 5).map((t) => ({ title: t.track.title, sub: names(t.track), img: t.track.thumb })) },
     s.hours.some(Boolean) && { kind: 'number', kicker: 'Ton moment préféré', num: favHour, unit: 'h', plain: true, sub: `c'est l'heure où tu écoutes le plus · ton jour favori : le ${favDay}` },
     s.discoveries.length && { kind: 'number', kicker: 'Tes découvertes', num: s.discoveries.length, unit: s.discoveries.length > 1 ? 'nouveaux artistes' : 'nouvel artiste', sub: `dont ${s.discoveries[0].artist.name}, ta plus belle trouvaille`, faces: s.discoveries.slice(0, 5).map((a) => a.thumb) },
     { kind: 'persona', kicker: "Ton profil d'auditeur", emoji: p.emoji, big: p.name, sub: p.text },
-    { kind: 'summary', kicker: `${range.label.replace(/^Ton |^Ta |^Mes /, (m) => (m === 'Ta ' ? 'Ma ' : m === 'Mes ' ? 'Mes ' : 'Mon '))} sur Boombox`, stats: [['Minutes', fmtN(s.minutes)], ['Artistes', fmtN(s.uniqueArtists)], ['Titres', fmtN(s.uniqueTracks)]], artists: s.topArtists.slice(0, 5).map((a) => a.artist.name), tracks: s.topTracks.slice(0, 5).map((t) => t.track.title), img: a1?.thumb, persona: `${p.emoji} ${p.name}` },
+    { kind: 'summary', kicker: `${range.label.replace(/^Ton |^Ta |^Mes /, (m) => (m === 'Ta ' ? 'Ma ' : m === 'Mes ' ? 'Mes ' : 'Mon '))} sur Boombox`, stats: [['Minutes d’écoute', fmtN(s.minutes)], ['Artistes', fmtN(s.uniqueArtists)], ['Titres', fmtN(s.uniqueTracks)]], minutes: fmtN(s.minutes), artists: s.topArtists.slice(0, 5).map((a) => a.artist.name), tracks: s.topTracks.slice(0, 5).map((t) => t.track.title), img: a1?.thumb, persona: `${p.emoji} ${p.name}` },
   ].filter(Boolean);
   const seed = seedOverride ?? periodSeed(period, range.since || Date.now());
   const theme = themesFor(period, seed);
@@ -229,6 +232,7 @@ function buildCards(s, range, period, seedOverride = null) {
   const topOf = (name) => s.topTracks.find((x) => (x.track.artists || []).some((a) => a.name === name))?.track;
   cards.forEach((c) => {
     if (c.kind === 'collect' || (c.kind === 'hero' && c.round)) c.music = topOf(c.big) || t1?.track;
+    else if (c.kind === 'deck') c.music = topOf(c.items?.[0]?.title) || t1?.track;
     else if (c.kind === 'list' && /artistes/i.test(c.kicker + (c.items?.[0]?.round ? ' artistes' : ''))) c.music = topOf(c.items?.[0]?.title) || t1?.track;
     else c.music = t1?.track || null;
   });
@@ -275,12 +279,17 @@ function cardHtml(c, i) {
       <h2 class="wr-tc-name">${c.big}</h2><hr>
       <div class="wr-tc-stats">${c.stats.map(([l, v]) => html`<div><small>${l}</small><b>${v}</b></div>`)}</div>
     </div></div><p class="wr-sub wr-in" style="--d:.6s">${c.sub}</p>`;
-  else if (c.kind === 'persona') body = html`<p class="wr-kicker wr-in">${c.kicker}</p><div class="wr-emoji wr-pop">${c.emoji}</div><h1 class="wr-big wr-in" style="--d:.4s">${c.big}</h1><p class="wr-sub wr-in" style="--d:.55s">${c.sub}</p>`;
-  else body = html`<div class="wr-sum"><p class="wr-kicker wr-in">${c.kicker}</p>${c.img ? html`<img class="wr-sum-img wr-pop" src="${c.img}" alt="" referrerpolicy="no-referrer">` : ''}
+  else if (c.kind === 'deck') {
+    const mini = (it, k) => html`<div class="wr-mc wr-pop" style="--d:${0.15 + k * 0.12}s"><div class="wr-mc-in"><i class="wr-mc-side">N°${k + 1}</i><div class="wr-mc-photo">${it.img ? html`<img src="${it.img}" alt="" referrerpolicy="no-referrer">` : ''}</div><b>${it.title}</b><small>${it.sub}</small></div></div>`;
+    body = html`<p class="wr-kicker wr-in">${c.kicker}</p>
+      <div class="wr-deck"><div class="wr-deck-row">${c.items.slice(0, 2).map((it, k) => mini(it, k))}</div><div class="wr-deck-row three">${c.items.slice(2, 5).map((it, k) => mini(it, k + 2))}</div></div>
+      <ol class="wr-deck-list wr-in" style="--d:.8s">${c.items.map((it, k) => html`<li><span>${k + 1}</span>${it.title}</li>`)}</ol>`;
+  } else if (c.kind === 'persona') body = html`<p class="wr-kicker wr-in">${c.kicker}</p><div class="wr-emoji wr-pop">${c.emoji}</div><h1 class="wr-big wr-in" style="--d:.4s">${c.big}</h1><p class="wr-sub wr-in" style="--d:.55s">${c.sub}</p>`;
+  else body = html`<div class="wr-sum"><div class="wr-sum-band wr-pop">${c.img ? html`<img class="wr-sum-img" src="${c.img}" alt="" referrerpolicy="no-referrer">` : ''}</div>
     <div class="wr-sum-cols wr-in" style="--d:.3s"><div><small>Top artistes</small>${c.artists.map((a, k) => html`<p><b>${k + 1}</b> ${a}</p>`)}</div><div><small>Top titres</small>${c.tracks.map((a, k) => html`<p><b>${k + 1}</b> ${a}</p>`)}</div></div>
-    <div class="wr-sum-stats wr-in" style="--d:.45s">${c.stats.map(([l, v]) => html`<div><small>${l}</small><b>${v}</b></div>`)}<div><small>Profil</small><b>${c.persona}</b></div></div>
+    <div class="wr-sum-stats wr-in" style="--d:.45s"><div><small>Minutes d’écoute</small><b class="big">${c.minutes}</b></div><div><small>Profil d’auditeur</small><b class="big">${c.persona}</b></div></div>
     <div class="wr-sum-foot wr-in" style="--d:.6s"><img src="${Events.eventLogo()}" alt=""><span>Boombox</span></div></div>`;
-  return html`<div class="wr-card wr-${c.kind} set-${t.shapeSet}" style="--bg:${t.bg};--bg2:${t.bg2 || t.bg};--fg:${t.fg};--shade:${t.shade || 'transparent'}">${shapes(t)}<div class="wr-body">${body}</div></div>`;
+  return html`<div class="wr-card wr-${c.kind} set-${t.shapeSet}" style="--bg:${t.bg};--bg2:${t.bg2 || t.bg};--fg:${t.fg};--shade:${t.shade || 'transparent'};--s:${t.shape};--a:${t.alt || t.shape}">${shapes(t)}<div class="wr-body">${body}</div></div>`;
 }
 
 function drawShapes(x, t, W, H) {
@@ -297,7 +306,7 @@ function drawShapes(x, t, W, H) {
     }
   };
   x.save();
-  x.globalAlpha = 0.92;
+  x.globalAlpha = 0.92 * (t.dim ?? 1);
   const set = t.shapeSet || 'blobs';
   if (set === 'blobs') (circle(W * 0.95, H * 0.08, W * 0.34, t.shape), circle(W * 0.02, H * 0.97, W * 0.38, t.alt));
   else if (set === 'sun') (circle(W * 0.9, H * 0.12, W * 0.28, t.shape), circle(W * 0.05, H * 0.9, W * 0.24, t.alt, 40));
@@ -368,13 +377,19 @@ async function cardImage(c, format = 'story', opts = {}) {
   const x = cv.getContext('2d');
   const t = c.theme;
   const font = getComputedStyle(document.body).fontFamily || 'sans-serif';
+  // Cartes chargées en texte (résumé, top artistes) : formes de fond atténuées, rien ne passe sous le texte
+  const dimShapes = (ctx, f) => {
+    t.dim = /summary|deck/.test(c.kind) ? 0.25 : 1;
+    f();
+    t.dim = 1;
+  };
   let shapesLayer = null;
   if (opts.layers) {
     // Vidéo : le fond est animé à part ; on garde les formes sur leur propre calque, le contenu sur un calque transparent
     shapesLayer = document.createElement('canvas');
     shapesLayer.width = W;
     shapesLayer.height = H;
-    drawShapes(shapesLayer.getContext('2d'), t, W, H);
+    { const sx = shapesLayer.getContext('2d'); dimShapes(sx, () => drawShapes(sx, t, W, H)); }
   } else if (isPixelDA()) {
     // Même fond pixel que dans l'appli et la vidéo, à un instant de l'animation
     const bd = cardBackdrop(c);
@@ -391,14 +406,14 @@ async function cardImage(c, format = 'story', opts = {}) {
     x.imageSmoothingEnabled = false;
     x.drawImage(low, 0, 0, lw * cell, lh * cell);
     x.imageSmoothingEnabled = true;
-    drawShapes(x, t, W, H);
+    dimShapes(x, () => drawShapes(x, t, W, H));
   } else {
     const g = x.createLinearGradient(0, 0, W * 0.4, H);
     g.addColorStop(0, t.bg);
     g.addColorStop(1, t.bg2 || t.bg);
     x.fillStyle = g;
     x.fillRect(0, 0, W, H);
-    drawShapes(x, t, W, H);
+    dimShapes(x, () => drawShapes(x, t, W, H));
     pixelDeco(x, W, H, String(c.kicker || '').length + (c.num || 0));
   }
   // Halo de lisibilité sous tout le contenu (voir readable)
@@ -586,6 +601,78 @@ async function cardImage(c, format = 'story', opts = {}) {
       x.fillText(v, sx, ty + (post ? 74 : 88));
     });
     if (!post) text(c.sub, cy0 + ch + 90, 44, 700);
+  } else if (c.kind === 'deck') {
+    // 5 cartes à collectionner : 2 en haut, 3 en bas, puis le classement
+    const card = async (it, k, cx, cy, cw, chh) => {
+      const rim = x.createLinearGradient(cx, cy, cx + cw, cy + chh);
+      ['#ffd34d', '#9ffcff', '#b07cf7', '#c6ff4d'].forEach((col, j) => rim.addColorStop(j / 3, col));
+      x.save();
+      x.shadowColor = 'rgba(0,0,0,0.45)';
+      x.shadowBlur = 30;
+      x.shadowOffsetY = 12;
+      x.fillStyle = rim;
+      x.beginPath();
+      x.roundRect(cx, cy, cw, chh, 26);
+      x.fill();
+      x.restore();
+      x.save();
+      x.shadowColor = 'transparent';
+      const inner = x.createLinearGradient(cx, cy, cx, cy + chh);
+      inner.addColorStop(0, k < 2 ? '#3b1d8f' : '#16112a');
+      inner.addColorStop(1, k < 2 ? '#5b2bd6' : '#241b45');
+      x.fillStyle = inner;
+      x.beginPath();
+      x.roundRect(cx + 8, cy + 8, cw - 16, chh - 16, 20);
+      x.fill();
+      const side = cw * 0.16;
+      x.fillStyle = 'rgba(255,255,255,0.14)';
+      x.fillRect(cx + cw - 8 - side, cy + 8, side, chh - 16);
+      x.save();
+      x.translate(cx + cw - 8 - side / 2 - side * 0.18, cy + 30);
+      x.rotate(Math.PI / 2);
+      x.fillStyle = '#fff';
+      x.font = `900 ${Math.round(side * 0.5)}px ${font}`;
+      x.fillText(`N°${k + 1}`, 0, 0);
+      x.restore();
+      const ph = (cw - side) * 0.72;
+      const px0 = cx + 8 + ((cw - side - 16) - ph) / 2;
+      x.beginPath();
+      x.arc(px0 + ph / 2, cy + 30 + ph / 2, ph / 2 + 5, 0, Math.PI * 2);
+      x.fillStyle = 'rgba(255,255,255,0.7)';
+      x.fill();
+      await drawImg(it.img, px0, cy + 30, ph, true);
+      x.fillStyle = '#fff';
+      const fs1 = Math.round(cw * (k < 2 ? 0.11 : 0.12));
+      x.font = `900 ${fs1}px ${font}`;
+      x.fillText(one(it.title, cw - side - 40, fs1, 900), cx + 26, cy + 30 + ph + fs1 * 1.6);
+      x.fillStyle = 'rgba(255,255,255,0.8)';
+      const fs2 = Math.round(fs1 * 0.62);
+      x.font = `700 ${fs2}px ${font}`;
+      x.fillText(one(it.sub, cw - side - 40, fs2, 700), cx + 26, cy + 30 + ph + fs1 * 1.6 + fs2 * 1.5);
+      x.restore();
+    };
+    const top = c.items.slice(0, 2);
+    const bot = c.items.slice(2, 5);
+    const bw = post ? 330 : 400;
+    const bh = bw * 1.32;
+    for (let k = 0; k < top.length; k++) await card(top[k], k, W / 2 - (top.length * bw + (top.length - 1) * 30) / 2 + k * (bw + 30), y + 10, bw, bh);
+    const sw = post ? 270 : 300;
+    const sh = sw * 1.32;
+    const yb = y + 10 + bh + 30;
+    for (let k = 0; k < bot.length; k++) await card(bot[k], k + 2, W / 2 - (bot.length * sw + (bot.length - 1) * 24) / 2 + k * (sw + 24), yb, sw, sh);
+    if (!post) {
+      let yy = yb + sh + 90;
+      c.items.forEach((it, k) => {
+        x.fillStyle = t.fg;
+        x.font = `700 44px ${font}`;
+        x.textAlign = 'right';
+        x.fillText(String(k + 1), W / 2 - 150, yy);
+        x.textAlign = 'left';
+        x.font = `900 52px ${font}`;
+        x.fillText(one(it.title, W / 2 + 200, 52, 900), W / 2 - 110, yy);
+        yy += 72;
+      });
+    }
   } else if (c.kind === 'persona') {
     x.font = `${post ? 260 : 340}px serif`;
     x.fillText(c.emoji, 70, y + (post ? 270 : 360));
@@ -593,7 +680,7 @@ async function cardImage(c, format = 'story', opts = {}) {
     text(c.sub, y, 46, 600, 4);
   } else {
     // Résumé : grande pochette, chiffres, tops, profil sur toute la largeur (rien n'est coupé)
-    y = text(c.kicker, post ? 130 : 210, post ? 62 : 78, 900, 2) + (post ? 30 : 50);
+    y = post ? 150 : 260;
     const colW = (W - 200) / 2;
     const stat = (l, v, cx, cy, size) => {
       x.fillStyle = t.fg;
@@ -604,18 +691,23 @@ async function cardImage(c, format = 'story', opts = {}) {
       x.font = `900 ${size}px ${font}`;
       x.fillText(one(String(v), W - cx - 80, size, 900), cx, cy + size * 1.05);
     };
-    if (post) {
-      // Post 4:5 : pochette à gauche, chiffres à droite
-      const im = 330;
-      if (c.img) await drawImg(c.img, 80, y, im, false);
-      c.stats.forEach(([l, v], k) => stat(l, v, 80 + im + 60, y + 10 + k * 110, 62));
-      y += im + 60;
-    } else {
-      const im = 560;
+    {
+      // Bandeau coloré (couleurs de la carte) derrière la grande pochette
+      const im = post ? 420 : 620;
+      const bandY = y - (post ? 40 : 70);
+      const bandH = im + (post ? 80 : 140);
+      const bg = x.createLinearGradient(0, bandY, W, bandY + bandH);
+      bg.addColorStop(0, t.shape);
+      bg.addColorStop(0.5, t.alt || t.shape);
+      bg.addColorStop(1, t.shape);
+      x.save();
+      x.shadowColor = 'transparent';
+      x.globalAlpha = 0.85;
+      x.fillStyle = bg;
+      x.fillRect(0, bandY, W, bandH);
+      x.restore();
       if (c.img) await drawImg(c.img, (W - im) / 2, y, im, false);
-      y += im + 70;
-      c.stats.forEach(([l, v], k) => stat(l, v, 80 + k * ((W - 160) / 3), y, 72));
-      y += 150;
+      y += im + (post ? 90 : 130);
     }
     const list = (title, arr, cx) => {
       x.fillStyle = t.fg;
@@ -632,8 +724,9 @@ async function cardImage(c, format = 'story', opts = {}) {
     };
     list('Top artistes', c.artists, 80);
     list('Top titres', c.tracks, 80 + colW + 40);
-    y += 62 + 5 * (post ? 56 : 68) + (post ? 20 : 50);
-    stat("Profil d'auditeur", c.persona, 80, y, post ? 56 : 70);
+    y += 62 + 5 * (post ? 56 : 68) + (post ? 30 : 60);
+    stat('Minutes d’écoute', c.minutes || c.stats[0][1], 80, y, post ? 70 : 96);
+    stat("Profil d'auditeur", c.persona, 80 + colW + 40, y, post ? 46 : 56);
   }  // Signature
   const logo = await loadImg(Events.eventLogo());
   if (logo) x.drawImage(logo, 80, H - 140, 64, 64);

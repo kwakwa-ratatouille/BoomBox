@@ -1,5 +1,16 @@
 [
   {
+    "version": "2026.1202.2101",
+    "title": "Récap de l’année plus beau",
+    "items": [
+      "Nouvelles couleurs du récap de l’année, pensées pour les stories : fonds profonds, une couleur vive par carte, texte blanc lisible.",
+      "Nouvelle carte « Ton top artistes » : tes 5 artistes en cartes à collectionner.",
+      "Nouvelle carte résumé : pochette sur un bandeau coloré, top artistes et top titres, minutes d’écoute et profil en grand.",
+      "Durées manquantes : la durée d’un son importé sans durée est complétée dès que tu l’écoutes."
+    ],
+    "date": "2026-12-02"
+  },
+  {
     "version": "2026.1202.2023",
     "title": "Récap : carte d’artiste et lisibilité",
     "items": [

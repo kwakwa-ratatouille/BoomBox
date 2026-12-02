@@ -305,7 +305,9 @@ class AudioEngine {
     // Un autre titre a été lancé pendant la préparation : surtout ne pas relancer le lecteur (il jouait encore l'ancien son)
     if (el !== this.a || gen !== this.gen) return;
     this.loading = 0;
-    el.playbackRate = 1;
+    clearInterval(this.rateRamp); // un retour de tempo d'un mix précédent ne doit pas toucher ce son
+    el.playbackRate = this.userRate || 1;
+    el.preservesPitch = el.webkitPreservesPitch = true;
     this._setLevel(this.a, 1);
     this._hp(this.a, 10);
     if (this.want) await this.play(true);
@@ -434,17 +436,22 @@ class AudioEngine {
     if (inn.paused && this.a === inn) inn.play().catch(() => {});
     this._setLevel(out, 1);
     this._setLevel(inn, 1);
-    // Tempo ajusté pendant le mix : retour progressif à la vitesse choisie (×1 par défaut, sur ~10 s)
+    // Tempo ajusté pendant le mix : retour progressif à la vitesse choisie (×1 par défaut, sur ~10 s).
+    // S'arrête net si un autre son est lancé entre-temps : avant, il continuait sur le NOUVEAU son (même lecteur),
+    // qui accélérait / ralentissait au début (voix déformées).
     const base = this.userRate || 1;
+    clearInterval(this.rateRamp);
     if (rate && rate !== 1) {
       const from = inn.playbackRate;
       const steps = 40;
+      const gen = this.gen;
+      const src = inn.currentSrc;
       let n = 0;
-      const t = setInterval(() => {
+      this.rateRamp = setInterval(() => {
         n++;
-        if (this.a !== inn) return clearInterval(t);
+        if (this.a !== inn || this.gen !== gen || inn.currentSrc !== src) return clearInterval(this.rateRamp);
         inn.playbackRate = from + ((base - from) * n) / steps;
-        if (n >= steps) clearInterval(t);
+        if (n >= steps) clearInterval(this.rateRamp);
       }, 250);
     }
   }
@@ -565,6 +572,11 @@ export const player = {
         }
         this.paused = false;
         this.buffering = false;
+        // Durée manquante dans la bibliothèque : on la complète avec celle du fichier (voir fillDuration)
+        if (this.track && !this.track.duration && this.duration() > 0) {
+          this.track.duration = Math.round(this.duration());
+          import('./state.js').then((m) => m.fillDuration?.(this.track?.id, this.track?.duration)).catch(() => {});
+        }
         this._loadAt = 0; // le son a démarré : la détection « lecture automatique bloquée » ne le concerne plus
         emit('player:state');
       },

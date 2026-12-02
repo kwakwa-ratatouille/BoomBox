@@ -313,6 +313,16 @@ export async function toggleLike(track) {
   }
 }
 
+// Durée manquante (sons importés sans durée : rien ne s'affichait dans la colonne durée) : complétée avec la vraie
+// durée du son dès qu'il est joué, dans les Titres likés et les playlists (une écriture par ligne concernée, une seule fois)
+export async function fillDuration(id, sec) {
+  sec = Math.round(sec || 0);
+  if (!id || !(sec > 0) || !state.profile) return;
+  const now = Date.now();
+  for (const t of state.library.liked || []) if (t.id === id && !t.duration) await updateDoc(pref('liked', id), { duration: sec, updatedAt: now }).catch(() => {});
+  for (const p of state.library.playlists || []) for (const t of p.tracks || []) if (t.id === id && !t.duration && t._item) await updateDoc(pref('items', t._item), { duration: sec, updatedAt: now }).catch(() => {});
+}
+
 // La date d'ajout d'origine est conservée si elle existe (import), sinon c'est maintenant.
 function itemOps(playlistId, tracks, startPos) {
   const now = Date.now();
