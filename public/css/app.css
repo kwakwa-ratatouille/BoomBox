@@ -3042,3 +3042,15 @@ img[src*="logo-symbol"], img[src*="app-icon"] { image-rendering: pixelated; }
 .w6-dots i.on { background: #fff; }
 .w6-final-btns { display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; padding: 0 16px 24px; }
 @media (prefers-reduced-motion: reduce) { .w6 *, .w6 *::before, .w6 *::after { animation-duration: 0.01s !important; animation-iteration-count: 1 !important; } }
+
+/* Wrap : défilement vertical fluide d'un écran à l'autre */
+.w6-stage { touch-action: none; }
+.w6-car { touch-action: pan-x; }
+.w6-slide.enter-up { animation: w6enterUp 0.5s cubic-bezier(.2,.8,.2,1) both; }
+.w6-slide.enter-down { animation: w6enterDown 0.5s cubic-bezier(.2,.8,.2,1) both; }
+.w6-slide.leave-up { z-index: 1; animation: w6leaveUp 0.5s cubic-bezier(.2,.8,.2,1) both; pointer-events: none; }
+.w6-slide.leave-down { z-index: 1; animation: w6leaveDown 0.5s cubic-bezier(.2,.8,.2,1) both; pointer-events: none; }
+@keyframes w6enterUp { from { transform: translateY(100%); } }
+@keyframes w6enterDown { from { transform: translateY(-100%); } }
+@keyframes w6leaveUp { to { transform: translateY(-100%); opacity: 0.4; } }
+@keyframes w6leaveDown { to { transform: translateY(100%); opacity: 0.4; } }

@@ -535,6 +535,7 @@ export function yearWrap(el, s, range, ctx, helpers) {
     </div>
   </div>`);
   const root = el.querySelector('.w6');
+  const stage = root.querySelector('.w6-stage');
   const slot = root.querySelector('.w6-slot');
   const bars = [...root.querySelectorAll('.w6-bars span')];
   const nowEl = root.querySelector('.w6-now');
@@ -601,9 +602,20 @@ export function yearWrap(el, s, range, ctx, helpers) {
     music(c.music);
   };
   const show = (n) => {
-    i = Math.max(0, Math.min(slides.length - 1, n));
+    const to = Math.max(0, Math.min(slides.length - 1, n));
+    const dir = to >= i ? 'up' : 'down';
+    const old = slot.firstElementChild;
+    if (old && to === i && n !== 0) return;
+    i = to;
     const sl = slides[i];
+    // Transition verticale : l'écran actuel part vers le haut, le suivant arrive du bas (ou l'inverse en revenant)
+    if (old) {
+      old.classList.add('leave-' + dir);
+      stage.insertBefore(old, slot);
+      setTimeout(() => old.remove(), 500);
+    }
     slot.innerHTML = String(slideHtml(sl));
+    if (old) slot.firstElementChild.classList.add('enter-' + dir);
     deckPos = 0;
     bars.forEach((b, k) => {
       b.className = k < i ? 'done' : k === i ? (sl.dur ? 'now' : 'hold') : '';
@@ -671,8 +683,7 @@ export function yearWrap(el, s, range, ctx, helpers) {
     else if (sl.kind === 'pack') openPack();
     else show(i + 1);
   });
-  // Maintenir = pause ; glisser vers le haut = paquet ouvert / carte suivante
-  const stage = root.querySelector('.w6-stage');
+  // Maintenir = pause ; glisser vers le haut = écran suivant (paquet ouvert / carte suivante)
   let holdT = null;
   let held = false;
   let sy = 0;
@@ -692,19 +703,34 @@ export function yearWrap(el, s, range, ctx, helpers) {
     const dy = sy - (e.clientY ?? sy);
     const dx = sx - (e.clientX ?? sx);
     const kind = slides[i].kind;
-    if (e.type === 'pointerup' && (dy > 60 || Math.abs(dx) > 70) && (kind === 'pack' || kind === 'deck')) {
+    if (e.type !== 'pointerup') return;
+    if (Math.abs(dy) > 50 && Math.abs(dy) > Math.abs(dx)) {
       held = true; // ce n'est pas un toucher
-      if (kind === 'pack') openPack();
-      else deckNext();
+      if (dy > 0) forward();
+      else show(i - 1);
+    } else if (Math.abs(dx) > 70 && kind === 'deck') {
+      held = true;
+      deckNext();
     }
   };
   stage.addEventListener('pointerup', release);
   stage.addEventListener('pointerleave', release);
+  const forward = () => { const k = slides[i].kind; k === 'deck' ? deckNext() : k === 'pack' ? openPack() : show(i + 1); };
+  // Molette / pavé tactile : un cran = un écran
+  let wheelAt = 0;
+  root.addEventListener('wheel', (e) => {
+    if (e.target.closest('.w6-car') && Math.abs(e.deltaX) > Math.abs(e.deltaY)) return;
+    e.preventDefault();
+    if (Math.abs(e.deltaY) < 15 || Date.now() - wheelAt < 650) return;
+    wheelAt = Date.now();
+    if (e.deltaY > 0) forward();
+    else show(i - 1);
+  }, { passive: false });
   root.addEventListener('keydown', (e) => {
     e.stopPropagation();
     const kind = slides[i].kind;
-    if (e.key === 'ArrowRight') (e.preventDefault(), kind === 'deck' ? deckNext() : kind === 'pack' ? openPack() : show(i + 1));
-    if (e.key === 'ArrowLeft') (e.preventDefault(), show(i - 1));
+    if (e.key === 'ArrowRight' || e.key === 'ArrowDown') (e.preventDefault(), forward());
+    if (e.key === 'ArrowLeft' || e.key === 'ArrowUp') (e.preventDefault(), show(i - 1));
     if (e.key === ' ') (e.preventDefault(), kind === 'deck' ? slot.querySelector('.w6-tc.top:not(.gone)')?.classList.toggle('flip') : setPaused(!paused));
     if (e.key === 'Escape') history.back();
   });

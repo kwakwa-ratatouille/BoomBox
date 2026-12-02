@@ -1,5 +1,13 @@
 [
   {
+    "version": "2026.1202.2326",
+    "title": "Wrap : défilement vertical",
+    "items": [
+      "Le Boombox Wrap se fait défiler vers le bas : glisse vers le haut (ou molette, flèche bas) pour l’écran suivant, vers le bas pour revenir, avec une transition fluide."
+    ],
+    "date": "2026-12-02"
+  },
+  {
     "version": "2026.1202.2210",
     "title": "Boombox Wrap 2026 : tout nouveau récap de l’année",
     "items": [
