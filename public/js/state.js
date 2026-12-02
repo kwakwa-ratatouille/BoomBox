@@ -954,6 +954,40 @@ export async function getStatsFull(days = 30, range = null, top = 10) {
   const prevPlays = sum(prev, (e) => e.n);
   const seconds = sum(cur, (e) => e.sec);
   const prevSeconds = sum(prev, (e) => e.sec);
+  // Détails pour le grand récap : fiche des 5 artistes préférés (1re écoute, jours, titres, titre préféré), toute
+  // première écoute de la période, semaine de folie du titre n°1, écoutes par titre (pour classer les playlists)
+  const extra = (() => {
+    const keys = topArtists.slice(0, 5).map((a) => aKey(a.artist.name));
+    const info = new Map(keys.map((k) => [k, { first: Infinity, days: new Set(), tracks: new Map() }]));
+    const trackCounts = {};
+    let first = null;
+    for (const e of cur) {
+      if (e.t.id) trackCounts[canonId(e.t.id) || e.t.id] = (trackCounts[canonId(e.t.id) || e.t.id] || 0) + e.n;
+      if (!e.month && (!first || e.ts < first.ts)) first = e;
+      const x = info.get(artistKey(e.t));
+      if (!x) continue;
+      x.first = Math.min(x.first, e.ts);
+      if (!e.month) x.days.add(dayKey(e.ts));
+      const tk = String(e.t.title || '').toLowerCase();
+      const y = x.tracks.get(tk) || { t: e.t, n: 0 };
+      y.n += e.n;
+      x.tracks.set(tk, y);
+    }
+    const artists = keys.map((k) => {
+      const x = info.get(k);
+      const fav = [...x.tracks.values()].sort((p, q) => q.n - p.n)[0];
+      return { first: Number.isFinite(x.first) ? x.first : null, days: x.days.size, tracks: x.tracks.size, fav: fav ? fixTrack(fav.t) : null };
+    });
+    let week = 0;
+    const t1 = topTracksAll[0];
+    if (t1) {
+      const k1 = trackKey(t1.track);
+      const ev = cur.filter((e) => trackKey(e.t) === k1).sort((p, q) => p.ts - q.ts);
+      if (ev.length) week = sum(ev.filter((e) => e.ts < ev[0].ts + 7 * DAY), (e) => e.n);
+    }
+    const albums = topAlbums.length;
+    return { artists, first: first ? { ts: first.ts, track: fixTrack(first.t) } : null, week, trackCounts, albums, activeDays: [...new Set(cur.filter((e) => !e.month).map((e) => dayKey(e.ts)))].length };
+  })();
   const dayCounts = [...buckets.entries()];
   const peak = daily ? dayCounts.reduce((m, x) => (x[1] > m[1] ? x : m), ['', 0]) : null;
   return {
@@ -964,6 +998,7 @@ export async function getStatsFull(days = 30, range = null, top = 10) {
     topArtists: topArtists.slice(0, top),
     topTracks: topTracksAll.filter((x) => x.track.id && x.track.id.length === 11).slice(0, top),
     topAlbums: topAlbums.slice(0, 6),
+    extra,
     discoveries: discoveries.slice(0, 12),
     hasImported: imported.length > 0,
     hasLive: live.length > 0,

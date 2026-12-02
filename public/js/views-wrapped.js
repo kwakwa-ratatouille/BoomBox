@@ -1152,6 +1152,8 @@ export async function wrappedPage(el, params, ctx) {
     el.innerHTML = String(html`<div class="page"><div class="empty"><h2>Pas encore de récap ${range.tag}</h2><p>Écoute de la musique (ou importe ton historique Spotify) : ton récap animé apparaîtra ici.</p><a class="btn white" href="#/wrapped">Choisir une autre période</a></div></div>`);
     return;
   }
+  // L'année a son grand récap à part (grain, halos, cartes à collectionner, carrousel final)
+  if (period === 'year') return (await import('./views-wrap26.js')).yearWrap(el, s, range, ctx, { persona: persona(s) });
   const { cards, t1 } = buildCards(s, range, period);
   themeSummaryFromCover(cards.find((c) => c.kind === 'summary'));
   let i = 0;
