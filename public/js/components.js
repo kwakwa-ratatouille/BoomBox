@@ -52,7 +52,7 @@ export const likedCover = (cls = '') => html`<div class="cover liked ${cls}"><im
 // ---------- Liste de titres ----------
 // playlistId : permet « Retirer de cette playlist » ; reorder : autorise le glisser-déposer pour réordonner.
 // plays : affiche le nombre de lectures (pages d'artiste) à la place de l'album
-export function trackList(tracks, { context, album = true, added = false, playlistId = null, reorder = false, coverArt = true, numbered = true, plays = false, virtual = true } = {}) {
+export function trackList(tracks, { context, album = true, added = false, playlistId = null, reorder = false, coverArt = true, numbered = true, plays = false, virtual = true, counts = null } = {}) {
   if (plays) album = true;
   // « Ne plus proposer » : le son disparaît partout, sauf dans tes playlists et tes likes où il reste visible (grisé)
   const banned = new Set(setting('banned', []));
@@ -60,7 +60,7 @@ export function trackList(tracks, { context, album = true, added = false, playli
   if (banned.size && !mine) tracks = tracks.filter((t) => !banned.has(t.id));
   const listId = registerList(tracks, context, { playlistId, reorder });
   const cls = `${album ? '' : 'no-album'} ${added ? '' : 'no-date'}`;
-  const o = { album, added, playlistId, coverArt, numbered, plays };
+  const o = { album, added, playlistId, coverArt, numbered, plays, counts }; // counts : nombre d’écoutes par son (playlist « Ton top »)
   // Longue liste : sons regroupés par paquets de 100. Seuls les paquets proches de l'écran sont dessinés : la suite
   // arrive en descendant, et les paquets loin au-dessus ou en dessous sont vidés (leur hauteur est gardée, rien ne
   // saute) puis redessinés quand on y revient. Les grosses playlists restent fluides jusqu'en bas.

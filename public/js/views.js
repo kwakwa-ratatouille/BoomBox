@@ -1701,6 +1701,8 @@ function homeRecap(box) {
   box.innerHTML = String(html`<a class="home-recap ${pick.cls}" href="${pick.href}">
     <div><small>${pick.kicker}</small><b>${pick.title}</b><span>${pick.sub}</span></div>
     <span class="hr-go">Voir</span><button class="icon-btn hr-x" aria-label="Masquer" title="Masquer">${icon('close', 18)}</button></a>`);
+  // Ouvert une fois : il ne revient plus sur l'accueil
+  box.querySelector('.home-recap').addEventListener('click', () => ls.set(`boombox.recapHidden.${pick.key}`, true));
   box.querySelector('.hr-x').onclick = (e) => {
     e.preventDefault();
     e.stopPropagation();

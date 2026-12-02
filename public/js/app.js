@@ -1728,7 +1728,9 @@ async function boot() {
   {
     const y = new Date().getFullYear();
     if (new Date().getMonth() === 11 && !ls.get(`boombox.wrappedSeen.${y}`, false)) {
-      setTimeout(() => toast(`✨ Ton Wrapped ${y} est prêt !`, { action: 'Voir', timeout: 12000, onAction: () => ((location.hash = `#/wrapped?year=${y}`), ls.set(`boombox.wrappedSeen.${y}`, true)) }), 4000);
+      // Annoncé une seule fois, qu'on l'ouvre ou pas (avant : à chaque ouverture de l'appli tant qu'on n'appuyait pas sur Voir)
+      ls.set(`boombox.wrappedSeen.${y}`, true);
+      setTimeout(() => toast(`✨ Ton Wrapped ${y} est prêt !`, { action: 'Voir', timeout: 12000, onAction: () => (location.hash = `#/wrapped?year=${y}`) }), 4000);
     }
     // Et la playlist « Ton top de l'année », proposée une fois
     if (new Date().getMonth() === 11) setTimeout(() => import('./year-playlist.js').then((m) => m.offerYearPlaylist()).catch(() => {}), 9000);

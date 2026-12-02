@@ -70,9 +70,28 @@ const periodSeed = (period, since) => {
   if (period === 'month') return d.getFullYear() * 12 + d.getMonth();
   return d.getFullYear();
 };
+// Lisibilité : le texte est blanc ou presque noir selon ce qui contraste le plus avec le fond réel de la carte (les deux
+// couleurs du dégradé et le mélange avec les formes, qui passent derrière le texte), avec un halo de l'autre couleur.
+// Avant, la couleur du texte était fixée à la main et se lisait mal sur certains fonds.
+const lumHex = (h) => {
+  const c = [1, 3, 5].map((o) => parseInt(h.slice(o, o + 2), 16) / 255).map((v) => (v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4));
+  return 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2];
+};
+const contrast = (a, b) => (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05);
+const mixHex = (a, b) => '#' + [0, 2, 4].map((o) => Math.round((parseInt(a.slice(1 + o, 3 + o), 16) + parseInt(b.slice(1 + o, 3 + o), 16)) / 2).toString(16).padStart(2, '0')).join('');
+function readable(t) {
+  const under = [t.bg, t.bg2 || t.bg, mixHex(t.bg2 || t.bg, t.shape)].map(lumHex);
+  const worst = (l) => Math.min(...under.map((u) => contrast(l, u)));
+  const fgL = lumHex(t.fg);
+  // La couleur prévue reste si elle se lit bien partout ; sinon blanc ou encre, le meilleur des deux
+  if (worst(fgL) >= 4.5) return { ...t, shade: fgL > 0.4 ? 'rgba(0,0,0,0.55)' : 'rgba(255,255,255,0.5)' };
+  const white = worst(1);
+  const ink = worst(lumHex('#14002e'));
+  return white >= ink ? { ...t, fg: '#ffffff', shade: 'rgba(0,0,0,0.6)' } : { ...t, fg: '#14002e', shade: 'rgba(255,255,255,0.55)' };
+}
 function themesFor(period, seed) {
   const D = DESIGNS[period] || DESIGNS.year;
-  return (i) => ({ ...D.palettes[(i + seed * 3) % D.palettes.length], shapeSet: D.shapes[(i + seed) % D.shapes.length] });
+  return (i) => readable({ ...D.palettes[(i + seed * 3) % D.palettes.length], shapeSet: D.shapes[(i + seed) % D.shapes.length] });
 }
 const THEMES = DESIGNS.year.palettes; // couleurs du choix de période
 // Profil d'auditeur selon les habitudes
@@ -154,7 +173,7 @@ function vary(cards, s, { seed, tag, p, favHour }) {
       c.kicker = pickFrom([`${Tag}, tu as écouté`, `${Tag}, le compteur affiche`, `Temps passé en musique ${tag}`, `${Tag}, tes oreilles ont tourné`], seed, k);
       c.sub = `${c.sub} · ${fun}`;
       c.style = 'plasma';
-    } else if (c.kind === 'hero' && c.round) {
+    } else if (c.kind === 'collect' || (c.kind === 'hero' && c.round)) {
       c.kicker = pickFrom(['Ton artiste n°1', 'Ton n°1 incontesté 👑', 'Celui qui a tout raflé 🏆', 'Ton coup de cœur absolu 💘'], seed, k);
       c.style = 'rings';
     } else if (c.kind === 'hero') {
@@ -189,7 +208,8 @@ function buildCards(s, range, period, seedOverride = null) {
   const cards = [
     { kind: 'intro', kicker: 'Boombox Wrapped', big: `${range.label}\nen musique`, sub: 'Prêt·e ? On y va.' },
     { kind: 'number', kicker: `${tag[0].toUpperCase()}${tag.slice(1)}, tu as écouté`, num: s.minutes, unit: 'minutes', sub: `soit ${s.minutes >= 1440 ? plural(Math.round(s.minutes / 1440), 'jour') : `${Math.max(1, Math.round(s.minutes / 60))} h`} de musique, en ${plural(s.plays, 'écoute')}` },
-    a1 && { kind: 'hero', kicker: 'Ton artiste n°1', big: a1.artist.name, img: a1.thumb, round: true, sub: `${plural(a1.count, 'écoute')} · ${fmtN(a1.seconds / 60)} minutes ensemble` },
+    a1 && { kind: 'collect', kicker: 'Ton artiste n°1', big: a1.artist.name, img: a1.thumb, round: true, year: new Date(range.since || Date.now()).getFullYear(), label: period === 'year' ? 'Wrapped' : 'Récap',
+      stats: [['Écoutes', fmtN(a1.count)], ['Part de ton écoute', `${Math.max(1, Math.round((a1.seconds / 60 / Math.max(1, s.minutes)) * 100))} %`]], sub: `${fmtN(a1.seconds / 60)} minutes ensemble` },
     s.topArtists.length > 1 && { kind: 'list', kicker: 'Tes artistes préférés', items: s.topArtists.slice(0, 5).map((a) => ({ title: a.artist.name, sub: plural(a.count, 'écoute'), img: a.thumb, round: true })) },
     t1 && { kind: 'hero', kicker: period === 'year' ? "Ton titre de l'année" : 'Ton titre n°1', big: t1.track.title, img: t1.track.thumb, sub: `${names(t1.track)} · ${plural(t1.count, 'écoute')}`, play: true },
     s.topTracks.length > 1 && { kind: 'list', kicker: 'Tes titres préférés', items: s.topTracks.slice(0, 5).map((t) => ({ title: t.track.title, sub: names(t.track), img: t.track.thumb })) },
@@ -201,12 +221,14 @@ function buildCards(s, range, period, seedOverride = null) {
   const seed = seedOverride ?? periodSeed(period, range.since || Date.now());
   const theme = themesFor(period, seed);
   cards.forEach((c, i) => (c.theme = theme(i)));
+  // Fond d'événement (DA pixel) : il remplace les couleurs de la carte et il est sombre → texte blanc
+  if (isPixelDA() && Events.painter?.()) cards.forEach((c) => (c.theme = { ...c.theme, fg: '#ffffff', shade: 'rgba(0,0,0,0.65)' }));
   vary(cards, s, { seed, tag, p, favHour });
   // Musique de la vidéo : ton titre n°1 pour la carte « titre », le son le plus écouté de l'artiste pour les cartes
   // artiste, sinon ton titre n°1
   const topOf = (name) => s.topTracks.find((x) => (x.track.artists || []).some((a) => a.name === name))?.track;
   cards.forEach((c) => {
-    if (c.kind === 'hero' && c.round) c.music = topOf(c.big) || t1?.track;
+    if (c.kind === 'collect' || (c.kind === 'hero' && c.round)) c.music = topOf(c.big) || t1?.track;
     else if (c.kind === 'list' && /artistes/i.test(c.kicker + (c.items?.[0]?.round ? ' artistes' : ''))) c.music = topOf(c.items?.[0]?.title) || t1?.track;
     else c.music = t1?.track || null;
   });
@@ -246,12 +268,19 @@ function cardHtml(c, i) {
   else if (c.kind === 'number') body = html`<p class="wr-kicker wr-in">${c.kicker}</p><div class="wr-num wr-in ${String(c.unit).length <= 2 ? 'inline' : ''}" style="--d:.2s"><b data-count="${c.num}" data-plain="${c.plain ? 1 : 0}">0</b><span>${c.unit}</span></div><p class="wr-sub wr-in" style="--d:.5s">${c.sub}</p>${c.faces ? html`<div class="wr-faces wr-in" style="--d:.7s">${c.faces.map((f) => (f ? html`<img src="${f}" alt="" referrerpolicy="no-referrer">` : ''))}</div>` : ''}`;
   else if (c.kind === 'hero') body = html`<p class="wr-kicker wr-in">${c.kicker}</p><div class="wr-photo ${c.round ? 'round' : ''} wr-pop">${c.img ? html`<img src="${c.img}" alt="" referrerpolicy="no-referrer">` : ''}</div><h1 class="wr-big wr-in" style="--d:.45s">${c.big}</h1><p class="wr-sub wr-in" style="--d:.6s">${c.sub}</p>${c.play ? html`<button class="wr-btn wr-in" style="--d:.75s" data-wplay>${icon('play', 18)} Écouter</button>` : ''}`;
   else if (c.kind === 'list') body = html`<p class="wr-kicker wr-in">${c.kicker}</p><ol class="wr-list">${c.items.map((it, k) => html`<li class="wr-in" style="--d:${0.2 + k * 0.13}s"><span class="wr-rank">${k + 1}</span>${it.img ? html`<img class="${it.round ? 'round' : ''}" src="${it.img}" alt="" referrerpolicy="no-referrer">` : html`<i></i>`}<div><b>${it.title}</b><small>${it.sub}</small></div></li>`)}</ol>`;
+  else if (c.kind === 'collect') body = html`<p class="wr-kicker wr-in">${c.kicker}</p>
+    <div class="wr-tc wr-pop"><div class="wr-tc-in">
+      <div class="wr-tc-side"><b>${c.label} ${c.year}</b><span>Ton artiste n°1</span></div>
+      <div class="wr-tc-photo">${c.img ? html`<img src="${c.img}" alt="" referrerpolicy="no-referrer">` : ''}</div>
+      <h2 class="wr-tc-name">${c.big}</h2><hr>
+      <div class="wr-tc-stats">${c.stats.map(([l, v]) => html`<div><small>${l}</small><b>${v}</b></div>`)}</div>
+    </div></div><p class="wr-sub wr-in" style="--d:.6s">${c.sub}</p>`;
   else if (c.kind === 'persona') body = html`<p class="wr-kicker wr-in">${c.kicker}</p><div class="wr-emoji wr-pop">${c.emoji}</div><h1 class="wr-big wr-in" style="--d:.4s">${c.big}</h1><p class="wr-sub wr-in" style="--d:.55s">${c.sub}</p>`;
   else body = html`<div class="wr-sum"><p class="wr-kicker wr-in">${c.kicker}</p>${c.img ? html`<img class="wr-sum-img wr-pop" src="${c.img}" alt="" referrerpolicy="no-referrer">` : ''}
     <div class="wr-sum-cols wr-in" style="--d:.3s"><div><small>Top artistes</small>${c.artists.map((a, k) => html`<p><b>${k + 1}</b> ${a}</p>`)}</div><div><small>Top titres</small>${c.tracks.map((a, k) => html`<p><b>${k + 1}</b> ${a}</p>`)}</div></div>
     <div class="wr-sum-stats wr-in" style="--d:.45s">${c.stats.map(([l, v]) => html`<div><small>${l}</small><b>${v}</b></div>`)}<div><small>Profil</small><b>${c.persona}</b></div></div>
     <div class="wr-sum-foot wr-in" style="--d:.6s"><img src="${Events.eventLogo()}" alt=""><span>Boombox</span></div></div>`;
-  return html`<div class="wr-card wr-${c.kind} set-${t.shapeSet}" style="--bg:${t.bg};--bg2:${t.bg2 || t.bg};--fg:${t.fg}">${shapes(t)}<div class="wr-body">${body}</div></div>`;
+  return html`<div class="wr-card wr-${c.kind} set-${t.shapeSet}" style="--bg:${t.bg};--bg2:${t.bg2 || t.bg};--fg:${t.fg};--shade:${t.shade || 'transparent'}">${shapes(t)}<div class="wr-body">${body}</div></div>`;
 }
 
 function drawShapes(x, t, W, H) {
@@ -372,6 +401,11 @@ async function cardImage(c, format = 'story', opts = {}) {
     drawShapes(x, t, W, H);
     pixelDeco(x, W, H, String(c.kicker || '').length + (c.num || 0));
   }
+  // Halo de lisibilité sous tout le contenu (voir readable)
+  if (t.shade) {
+    x.shadowColor = t.shade;
+    x.shadowBlur = 14;
+  }
   const wrap = (text, maxW, size, weight = 900) => {
     x.font = `${weight} ${size}px ${font}`;
     const out = [];
@@ -394,7 +428,13 @@ async function cardImage(c, format = 'story', opts = {}) {
     if (all.length > maxLines) lines[maxLines - 1] += '…';
     x.fillStyle = t.fg;
     x.font = `${weight} ${size}px ${font}`;
+    x.save();
+    if (t.shade) {
+      x.shadowColor = t.shade;
+      x.shadowBlur = 18;
+    }
     lines.forEach((l, k) => x.fillText(l, 80, y + k * size * 1.08));
+    x.restore();
     return y + lines.length * size * 1.08;
   };
   const one = (str, maxW, size, weight) => {
@@ -475,6 +515,77 @@ async function cardImage(c, format = 'story', opts = {}) {
       let yy = top;
       for (const line of c.lines) yy = text(line, yy, size, 900, 3) + (post ? 16 : 26);
     }
+  } else if (c.kind === 'collect') {
+    // Carte à collectionner : bord irisé, photo ronde, nom, trait, deux chiffres, bandeau vertical à droite
+    const cw = post ? 700 : 820;
+    const ch = post ? 900 : 1180;
+    const cx0 = (W - cw) / 2;
+    const cy0 = y + (post ? 0 : 30);
+    const rim = x.createLinearGradient(cx0, cy0, cx0 + cw, cy0 + ch);
+    ['#ffd34d', '#9ffcff', '#b07cf7', '#7c3aed', '#c6ff4d'].forEach((col, k) => rim.addColorStop(k / 4, col));
+    x.save();
+    x.shadowColor = 'rgba(0,0,0,0.45)';
+    x.shadowBlur = 50;
+    x.shadowOffsetY = 20;
+    x.fillStyle = rim;
+    x.beginPath();
+    x.roundRect(cx0, cy0, cw, ch, 44);
+    x.fill();
+    x.restore();
+    const inner = x.createLinearGradient(cx0, cy0, cx0, cy0 + ch);
+    inner.addColorStop(0, '#3b1d8f');
+    inner.addColorStop(1, '#5b2bd6');
+    x.fillStyle = inner;
+    x.beginPath();
+    x.roundRect(cx0 + 14, cy0 + 14, cw - 28, ch - 28, 34);
+    x.fill();
+    for (let k = 0; k < 70; k++) {
+      x.fillStyle = `rgba(255,255,255,${0.15 + ((k * 37) % 50) / 100})`;
+      x.fillRect(cx0 + 30 + ((k * 97) % (cw - 160)), cy0 + ch * 0.45 + ((k * 61) % (ch * 0.3)), 3, 3);
+    }
+    const side = 110;
+    x.fillStyle = 'rgba(255,255,255,0.14)';
+    x.fillRect(cx0 + cw - 14 - side, cy0 + 14, side, ch - 28);
+    x.save();
+    x.translate(cx0 + cw - 14 - side / 2 - 16, cy0 + 60);
+    x.rotate(Math.PI / 2);
+    x.fillStyle = '#ffffff';
+    x.font = `900 50px ${font}`;
+    x.fillText(`${c.label} ${c.year}`.toUpperCase(), 0, 0);
+    x.font = `700 30px ${font}`;
+    x.fillText('TON ARTISTE N°1', ch * 0.55, -4);
+    x.restore();
+    const ph = post ? 400 : 500;
+    const px0 = cx0 + (cw - side - ph) / 2;
+    x.beginPath();
+    x.arc(px0 + ph / 2, cy0 + 70 + ph / 2, ph / 2 + 8, 0, Math.PI * 2);
+    x.fillStyle = 'rgba(255,255,255,0.7)';
+    x.fill();
+    await drawImg(c.img, px0, cy0 + 70, ph, true);
+    let ty = cy0 + 70 + ph + (post ? 110 : 140);
+    x.fillStyle = '#ffffff';
+    x.font = `900 ${post ? 80 : 96}px ${font}`;
+    // Nom sur 2 lignes au plus (taille réduite si besoin)
+    let ns = post ? 80 : 96;
+    while (ns > 52 && wrap(c.big, cw - side - 90, ns, 900).length > 2) ns -= 6;
+    const nl = wrap(c.big, cw - side - 90, ns, 900).slice(0, 2);
+    x.font = `900 ${ns}px ${font}`;
+    if (nl.length > 1) ty -= ns * 0.5;
+    nl.forEach((l, k) => x.fillText(l, cx0 + 50, ty + k * ns * 1.02));
+    ty += (nl.length - 1) * ns * 1.02;
+    ty += 50;
+    x.fillRect(cx0 + 50, ty, cw - side - 100, 4);
+    ty += 70;
+    c.stats.forEach(([l, v], k) => {
+      const sx = cx0 + 50 + k * ((cw - side - 100) / 2);
+      x.fillStyle = 'rgba(255,255,255,0.8)';
+      x.font = `800 26px ${font}`;
+      x.fillText(l.toUpperCase(), sx, ty);
+      x.fillStyle = '#ffffff';
+      x.font = `900 ${post ? 64 : 76}px ${font}`;
+      x.fillText(v, sx, ty + (post ? 74 : 88));
+    });
+    if (!post) text(c.sub, cy0 + ch + 90, 44, 700);
   } else if (c.kind === 'persona') {
     x.font = `${post ? 260 : 340}px serif`;
     x.fillText(c.emoji, 70, y + (post ? 270 : 360));
@@ -1030,7 +1141,7 @@ export async function wrappedPage(el, params, ctx) {
       return exportSheet(cards[i], w, `boombox-${period}-${i + 1}${w === 'post' ? '-post' : ''}.png`);
     }
     if (w === 'save') {
-      const pl = await createPlaylist(`Mes titres ${range.name}`, s.topTracks.map((t) => t.track), `Tes titres les plus écoutés ${range.tag}, d'après ton récap Boombox.`);
+      const pl = await createPlaylist(`Mes titres ${range.name}`, s.topTracks.map((t) => t.track), `Tes titres les plus écoutés ${range.tag}, d'après ton récap Boombox.`, { playCounts: Object.fromEntries(s.topTracks.filter((t) => t.track?.id).map((t) => [t.track.id, t.count])) });
       toast('Playlist créée', { action: 'Voir', onAction: () => (location.hash = `#/playlist/${pl.id}`) });
     }
   });
