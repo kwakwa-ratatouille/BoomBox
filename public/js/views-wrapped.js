@@ -739,13 +739,13 @@ async function cardImage(c, format = 'story', opts = {}) {
 
 // ---------- Vidéo animée de la carte (format Story 1080×1920 ou post 1080×1350), 6 secondes ----------
 // Le contenu apparaît en gros pixels (comme un écran rétro qui s'allume), puis des pixels scintillent sur les bords.
-const VIDEO_TYPES = ['video/mp4;codecs=avc1.640028', 'video/mp4;codecs=avc1.4D0028', 'video/mp4;codecs=avc1.42E01E', 'video/mp4;codecs=avc1', 'video/mp4', 'video/webm;codecs=vp9', 'video/webm'];
+export const VIDEO_TYPES = ['video/mp4;codecs=avc1.640028', 'video/mp4;codecs=avc1.4D0028', 'video/mp4;codecs=avc1.42E01E', 'video/mp4;codecs=avc1', 'video/mp4', 'video/webm;codecs=vp9', 'video/webm'];
 export const canRecordVideo = () => !!window.MediaRecorder && !!HTMLCanvasElement.prototype.captureStream && VIDEO_TYPES.some((m) => MediaRecorder.isTypeSupported?.(m));
 // Son d'un titre (fichier du téléphone, ou flux du PC) décodé pour être mis dans la vidéo
 // PC : seulement le passage utile (découpé par le serveur, rapide même pour un son jamais écouté) ;
 // téléphone ou SoundCloud : le son entier. onProgress(0..1) pendant le téléchargement. Pas de limite de temps :
 // si tu as demandé le son, la vidéo l'attend.
-async function musicBuffer(track, ac, onProgress, clip = null) {
+export async function musicBuffer(track, ac, onProgress, clip = null) {
   if (!isNative && clip && /^[\w-]{11}$/.test(track.id)) {
     try {
       const r = await fetch(`/api/clip/${track.id}?start=${clip.start.toFixed(2)}&dur=${clip.dur.toFixed(2)}`);

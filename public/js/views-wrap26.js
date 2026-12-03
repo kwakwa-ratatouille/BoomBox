@@ -6,6 +6,7 @@ import { state, createPlaylist } from './state.js';
 import { ctl } from './player.js';
 import { loadImg, shareFile, copyImage } from './story.js';
 import { canonId } from './twins.js';
+import { canRecordVideo } from './views-wrapped.js';
 
 const fmtN = (n) => Math.round(n || 0).toLocaleString('fr-FR');
 const esc = (s) => String(s ?? '').replace(/[<>&"]/g, (c) => ({ '<': '&lt;', '>': '&gt;', '&': '&amp;', '"': '&quot;' })[c]);
@@ -45,6 +46,23 @@ export function buildSlides(s, range, { persona }) {
     .sort((p, q) => q.n - p.n);
   const plCovers = (p) => [...new Set((p.tracks || []).map((tr) => tr.thumb).filter(Boolean))].slice(0, 4);
   const firstDate = x.first ? new Date(x.first.ts) : null;
+  // Cartes de fin : 5 modèles, couleurs et titres tirés au hasard à chaque ouverture (jamais deux fois la même story)
+  const pickR = (l) => l[Math.floor(Math.random() * l.length)];
+  const sums = () => {
+    const looks = [[INK.salmon, AURA.ember], [INK.lav, AURA.violet], [INK.lime, AURA.prism], [INK.ice, AURA.night], [INK.lav, AURA.prism], [INK.lime, AURA.violet]].sort(() => Math.random() - 0.5);
+    const list = [
+      { v: 'music', title: pickR(['Ton année en musique', `Ton ${year} en musique`, 'Ta bande-son de l’année']), img: a[0]?.thumb, lists: [['Top artistes', a.slice(0, 5).map((z) => z.artist.name)], ['Top titres', t.slice(0, 5).map((z) => z.track.title)]], bigs: [["Minutes d'écoute", fmtN(m), 76], ['Profil', persona.name, 46]] },
+      { v: 'best', title: pickR([`Ton année ${year}`, 'Tes coups de cœur', 'Le meilleur de ton année']), imgs: [a[0]?.thumb, t1?.track.thumb, al[0]?.thumb].filter(Boolean), rows: [['Artiste préféré', a[0]?.artist.name, a[0] ? plural(a[0].count, 'écoute') : ''], ['Titre préféré', t1?.track.title, t1 ? plural(t1.count, 'écoute') : ''], ['Album préféré', al[0]?.album.name, al[0] ? `${fmtN(al[0].seconds / 60)} minutes` : '']].filter((z) => z[1]) },
+      { v: 'me', title: me ? pickR([`L'année de ${me}`, `${me} en ${year}`]) : 'Ton profil', img: state.profile?.photo || null, emoji: persona.emoji, rows: [['Profil d’auditeur', persona.name], ['Créneau préféré', s.hours.some(Boolean) ? `Le ${favDay} vers ${favHour} h` : '—'], ['Jours d’écoute', fmtN(x.activeDays || 0)], ['Nouveaux artistes', fmtN(s.discoveries?.length || 0)]] },
+      al.length > 1 && { v: 'tops', title: pickR(['Tes tops de l’année', `Tes tops ${year}`]), imgs: a.slice(0, 3).map((z) => z.thumb).filter(Boolean), lists: [['Top artistes', a.slice(0, 5).map((z) => z.artist.name)], ['Top albums', al.slice(0, 5).map((z) => z.album.name)]], bigs: [['Écoutes', fmtN(s.plays), 60], ['Titres différents', fmtN(s.uniqueTracks), 60]] },
+      { v: 'numbers', title: pickR(['Ton année en chiffres', `${year} en chiffres`]), img: t1?.track.thumb, rows: [['Minutes', fmtN(m)], ['Écoutes', fmtN(s.plays)], ['Artistes', fmtN(s.uniqueArtists)], ['Titres', fmtN(s.uniqueTracks)], ['Jours d’écoute', fmtN(x.activeDays || 0)], ['Plus longue série', plural(s.bestStreak || 0, 'jour')]] },
+    ].filter(Boolean);
+    // L'ordre change aussi, sauf la première carte qui reste un résumé complet (musique ou tops)
+    const head = list.filter((z) => z.v === 'music' || z.v === 'tops');
+    const first = pickR(head);
+    const rest = list.filter((z) => z !== first).sort(() => Math.random() - 0.5);
+    return [first, ...rest].map((z, k) => ({ ...z, ink: looks[k % looks.length][0], cols: looks[k % looks.length][1] }));
+  };
   const slides = [
     { kind: 'text', aura: 'arcs', cols: AURA.violet, ink: INK.lav, big: me ? `${me}, installe-toi bien` : 'Installe-toi bien', sub: `Ton année ${year} en musique commence maintenant.`, dur: 5000 },
     x.first?.track && { kind: 'first', ink: INK.salmon, img: x.first.track.thumb, kicker: 'On rembobine', big: `${firstDate.getDate()} ${MONTHS[firstDate.getMonth()]}`, small: `${String(firstDate.getHours()).padStart(2, '0')}:${String(firstDate.getMinutes()).padStart(2, '0')}`, sub: `Ton tout premier son de l'année : ${x.first.track.title} · ${names(x.first.track)}`, music: x.first.track, dur: 6500 },
@@ -79,11 +97,7 @@ export function buildSlides(s, range, { persona }) {
     { kind: 'text', aura: 'arcs', cols: AURA.violet, ink: INK.lav, big: 'Wow, quelle année !', sub: 'À toi de briller maintenant.', dur: 4000 },
     {
       kind: 'final', year, dur: 0, music: t1?.track,
-      sums: [
-        { v: 'music', title: 'Ton année en musique', ink: INK.salmon, cols: AURA.ember, img: a[0]?.thumb, artists: a.slice(0, 5).map((z) => z.artist.name), tracks: t.slice(0, 5).map((z) => z.track.title), minutes: fmtN(m), persona: persona.name },
-        { v: 'best', title: `Ton année ${year}`, ink: INK.lav, cols: AURA.violet, imgs: [a[0]?.thumb, t1?.track.thumb, al[0]?.thumb].filter(Boolean), rows: [['Artiste préféré', a[0]?.artist.name, a[0] ? plural(a[0].count, 'écoute') : ''], ['Titre préféré', t1?.track.title, t1 ? plural(t1.count, 'écoute') : ''], ['Album préféré', al[0]?.album.name, al[0] ? `${fmtN(al[0].seconds / 60)} minutes` : '']].filter((r) => r[1]) },
-        { v: 'me', title: me ? `L'année de ${me}` : 'Ton profil', ink: INK.lime, cols: AURA.prism, img: state.profile?.photo || null, emoji: persona.emoji, rows: [['Profil d’auditeur', persona.name], ['Créneau préféré', s.hours.some(Boolean) ? `Le ${favDay} vers ${favHour} h` : '—'], ['Jours d’écoute', fmtN(x.activeDays || 0)], ['Nouveaux artistes', fmtN(s.discoveries?.length || 0)]] },
-      ],
+      sums: sums(),
     },
   ].filter(Boolean);
   slides.forEach((sl) => (sl.music ??= t1?.track || null));
@@ -133,14 +147,14 @@ function slideHtml(sl) {
   else if (sl.kind === 'artists') body = html`<h1 class="w6-title w6-in">${sl.big}</h1><div class="w6-artbox w6-pop"><div class="w6-circles">${sl.items.map((it, k) => html`<div class="c${k}">${img(it.img)}</div>`)}</div><ol>${sl.items.map((it, k) => html`<li class="w6-in" style="--d:${0.5 + k * 0.1}s"><span>${k + 1}</span>${it.title}</li>`)}</ol></div>`;
   else if (sl.kind === 'gem') body = html`<h1 class="w6-title w6-in">${sl.big}</h1><div class="w6-gem w6-pop">${img(sl.item.thumb)}</div><h2 class="w6-big sm w6-in" style="--d:.4s">${sl.item.artist.name}</h2><p class="w6-sub w6-in" style="--d:.6s">${sl.sub}</p>`;
   else if (sl.kind === 'persona') body = html`<p class="w6-kick w6-in">${sl.kicker}</p><div class="w6-emoji w6-pop">${sl.emoji}</div>${lines(sl.big)}<p class="w6-sub w6-in" style="--d:.7s">${sl.sub}</p>`;
-  else if (sl.kind === 'final') body = html`<div class="w6-car">${sl.sums.map((c) => html`<div class="w6-sum v-${c.v}" style="--ink:${c.ink};--c1:${c.cols[0]};--c2:${c.cols[1]};--c3:${c.cols[2]};--c4:${c.cols[3]}">${sumHtml(c)}</div>`)}</div><div class="w6-dots">${sl.sums.map((_, k) => html`<i class="${k ? '' : 'on'}"></i>`)}</div><div class="w6-final-btns"><button class="w6-pill" data-x="share">${icon('share', 18)} Partager</button><button class="w6-pill ghost" data-x="save">Créer la playlist</button><button class="w6-pill ghost" data-x="replay">Revoir</button></div>`;
+  else if (sl.kind === 'final') body = html`<div class="w6-car">${sl.sums.map((c) => html`<div class="w6-sum v-${c.v}" style="--ink:${c.ink};--c1:${c.cols[0]};--c2:${c.cols[1]};--c3:${c.cols[2]};--c4:${c.cols[3]}">${sumHtml(c)}</div>`)}</div><div class="w6-dots">${sl.sums.map((_, k) => html`<i class="${k ? '' : 'on'}"></i>`)}</div><div class="w6-final-btns"><button class="w6-pill" data-x="share">${icon('share', 18)} Partager</button><button class="w6-pill ghost" data-x="save">Créer la playlist</button><button class="w6-pill ghost" data-x="replay">Revoir</button>${canRecordVideo() ? html`<button class="w6-pill ghost" data-x="video">Vidéo story</button>` : ""}</div>`;
   return html`<div class="w6-slide k-${sl.kind}" style="${st}">${aura(sl)}<div class="w6-body">${body}</div></div>`;
 }
 
 function sumHtml(c) {
-  const band = html`<div class="w6-sum-band"><i class="a1"></i><i class="a2"></i>${c.v === 'best' ? html`<div class="w6-sum-col">${c.imgs.map((s, k) => html`<div style="--k:${k}">${img(s)}</div>`)}</div>` : c.v === 'me' ? html`<div class="w6-sum-me">${c.img ? img(c.img) : html`<span>${c.emoji}</span>`}</div>` : html`<div class="w6-sum-sq">${img(c.img)}</div>`}</div>`;
+  const band = html`<div class="w6-sum-band"><i class="a1"></i><i class="a2"></i>${c.imgs ? html`<div class="w6-sum-col">${c.imgs.map((s, k) => html`<div style="--k:${k}">${img(s)}</div>`)}</div>` : c.v === 'me' ? html`<div class="w6-sum-me">${c.img ? img(c.img) : html`<span>${c.emoji}</span>`}</div>` : html`<div class="w6-sum-sq">${img(c.img)}</div>`}</div>`;
   let rows;
-  if (c.v === 'music') rows = html`<div class="w6-sum-2"><div><small>Top artistes</small>${c.artists.map((x, k) => html`<p>${k + 1} ${x}</p>`)}</div><div><small>Top titres</small>${c.tracks.map((x, k) => html`<p>${k + 1} ${x}</p>`)}</div></div><div class="w6-sum-2"><div><small>Minutes d'écoute</small><b class="xl">${c.minutes}</b></div><div><small>Profil</small><b class="lg">${c.persona}</b></div></div>`;
+  if (c.lists) rows = html`<div class="w6-sum-2">${c.lists.map(([l, arr]) => html`<div><small>${l}</small>${arr.map((x, k) => html`<p>${k + 1} ${x}</p>`)}</div>`)}</div><div class="w6-sum-2">${c.bigs.map(([l, v, px]) => html`<div><small>${l}</small><b class="${px > 60 ? 'xl' : 'lg'}">${v}</b></div>`)}</div>`;
   else rows = html`<div class="w6-sum-2 grid">${c.rows.map(([l, v, n]) => html`<div><small>${l}</small><b class="lg">${v}</b>${n ? html`<em>${n}</em>` : ''}</div>`)}</div>`;
   return html`<h3 class="w6-sum-t">${c.title}</h3><div class="w6-sum-card">${band}<div class="w6-sum-body">${rows}<div class="w6-sum-foot"><img src="/assets/logo-symbol.png" alt=""><span>BOOMBOX WRAP</span></div></div></div>`;
 }
@@ -384,8 +398,8 @@ export async function slideImage(sl, sumIdx = 0) {
     x.fillStyle = g;
     x.fillRect(90, top + 520, W - 180, 1100);
     x.restore();
-    if (c.v === 'music') await pic(c.img, W / 2 - 230, top + 70, 460);
-    else if (c.v === 'best') for (let i = 0; i < c.imgs.length; i++) await pic(c.imgs[i], [190, 560, 380][i], top + [90, 60, 280][i], 300);
+    if (c.v !== 'me' && !c.imgs) await pic(c.img, W / 2 - 230, top + 70, 460);
+    else if (c.imgs) for (let i = 0; i < c.imgs.length; i++) await pic(c.imgs[i], [190, 560, 380][i], top + [90, 60, 280][i], 300);
     else if (c.img) await pic(c.img, W / 2 - 230, top + 70, 460, true);
     else {
       x.font = '300px serif';
@@ -404,16 +418,15 @@ export async function slideImage(sl, sumIdx = 0) {
         x.fillText(one(v, 380), lx, y + 64 + i * (big ? big * 1.1 : 56));
       });
     };
-    if (c.v === 'music') {
-      col(150, 'Top artistes', c.artists.map((v, i) => `${i + 1} ${v}`));
-      col(560, 'Top titres', c.tracks.map((v, i) => `${i + 1} ${v}`));
+    if (c.lists) {
+      c.lists.forEach(([l, arr], k) => col(150 + k * 410, l, arr.map((v, i) => `${i + 1} ${v}`)));
       y += 400;
-      col(150, "Minutes d'écoute", [c.minutes], 76);
-      col(560, 'Profil', [c.persona], 46);
+      c.bigs.forEach(([l, v, px], k) => col(150 + k * 410, l, [v], px));
     } else {
+      if (c.rows.length > 4) y -= 30;
       c.rows.forEach(([l, v, n], i) => {
         const lx = i % 2 ? 560 : 150;
-        if (i && i % 2 === 0) y += 230;
+        if (i && i % 2 === 0) y += c.rows.length > 4 ? 170 : 230;
         col(lx, l, [v], 40);
         if (n) {
           x.font = B(700, 34);
@@ -516,6 +529,100 @@ async function exportSlide(sl, sumIdx, name) {
 }
 
 // ---------- La page ----------
+// ---------- Vidéo story (1080×1920, ~20 s, avec musique) ----------
+// Un best-of du récap : chaque écran clé est peint en image, puis les images défilent vers le haut (même transition
+// que dans l'appli) avec un léger zoom, sur ton titre n°1. Enregistrée en MP4 quand le téléphone le permet (Insta).
+export async function wrapVideo(slides, sumIdx, onTick, { music = null, ac = null } = {}) {
+  const { VIDEO_TYPES, musicBuffer } = await import('./views-wrapped.js');
+  const W = 1080;
+  const H = 1920;
+  const SCENE = 2.6;
+  const MOVE = 0.45;
+  const want = ['text', 'number', 'tracks', 'card', 'artists', 'hour', 'persona', 'final'];
+  const scenes = [];
+  for (const k of want) {
+    const sl = slides.find((z) => z.kind === k);
+    if (sl) scenes.push({ sl, idx: k === 'final' ? sumIdx : 0 });
+  }
+  const frames = [];
+  for (let n = 0; n < scenes.length; n++) {
+    onTick?.(n / scenes.length, 'prep');
+    const blob = await slideImage(scenes[n].sl, scenes[n].idx);
+    frames.push(await createImageBitmap(blob));
+  }
+  const DUR = scenes.length * SCENE + 1;
+  // Son : un extrait du titre (à partir d'un tiers du morceau), fondu au début et à la fin
+  let audio = null;
+  if (music && ac) {
+    try {
+      const { buf, clipped } = await musicBuffer(music, ac, null, { start: Math.max(0, (music.duration || 180) * 0.33), dur: DUR + 1 });
+      const dest = ac.createMediaStreamDestination();
+      const gain = ac.createGain();
+      gain.connect(dest);
+      audio = { buf, dest, gain, offset: clipped ? 0 : Math.max(0, Math.min(buf.duration * 0.33, buf.duration - DUR - 0.5)) };
+    } catch {
+      audio = null;
+    }
+  }
+  const cv = document.createElement('canvas');
+  cv.width = W;
+  cv.height = H;
+  const x = cv.getContext('2d');
+  const mime = VIDEO_TYPES.find((m) => MediaRecorder.isTypeSupported?.(m));
+  if (!mime) throw new Error('format vidéo non pris en charge');
+  const stream = cv.captureStream(30);
+  const rec = new MediaRecorder(new MediaStream([...stream.getVideoTracks(), ...(audio ? audio.dest.stream.getAudioTracks() : [])]), { mimeType: mime, videoBitsPerSecond: 8e6, audioBitsPerSecond: 192000 });
+  const chunks = [];
+  rec.ondataavailable = (e) => e.data.size && chunks.push(e.data);
+  const ease = (t) => 1 - Math.pow(1 - t, 3);
+  const draw = (t) => {
+    x.fillStyle = '#121212';
+    x.fillRect(0, 0, W, H);
+    const n = Math.min(frames.length - 1, Math.floor(t / SCENE));
+    const local = t - n * SCENE;
+    const paint = (img, dy, zoom) => {
+      x.save();
+      x.translate(W / 2, H / 2 + dy);
+      x.scale(zoom, zoom);
+      x.drawImage(img, -W / 2, -H / 2, W, H);
+      x.restore();
+    };
+    const z = 1 + Math.min(1, local / SCENE) * 0.04;
+    if (n > 0 && local < MOVE) {
+      const e = ease(local / MOVE);
+      paint(frames[n - 1], -H * e, 1.04);
+      paint(frames[n], H * (1 - e), 1);
+    } else paint(frames[n], 0, z);
+  };
+  draw(0);
+  rec.start(250);
+  if (audio) {
+    const src = ac.createBufferSource();
+    src.buffer = audio.buf;
+    src.connect(audio.gain);
+    const now = ac.currentTime;
+    audio.gain.gain.setValueAtTime(0, now);
+    audio.gain.gain.linearRampToValueAtTime(1, now + 0.6);
+    audio.gain.gain.setValueAtTime(1, now + DUR - 1.2);
+    audio.gain.gain.linearRampToValueAtTime(0, now + DUR);
+    src.start(now, audio.offset, DUR + 0.2);
+  }
+  const t0 = performance.now();
+  await new Promise((ok) => {
+    const step = () => {
+      const t = (performance.now() - t0) / 1000;
+      if (t >= DUR) return ok();
+      draw(Math.min(t, frames.length * SCENE - 0.01));
+      onTick?.(t / DUR, 'rec');
+      setTimeout(step, 1000 / 30);
+    };
+    step();
+  });
+  await new Promise((ok) => ((rec.onstop = ok), rec.stop()));
+  frames.forEach((f) => f.close?.());
+  return new Blob(chunks, { type: mime.split(';')[0] });
+}
+
 export function yearWrap(el, s, range, ctx, helpers) {
   const slides = buildSlides(s, range, helpers);
   const year = new Date(range.since || Date.now()).getFullYear();
@@ -641,7 +748,7 @@ export function yearWrap(el, s, range, ctx, helpers) {
   };
   const finalIdx = () => {
     const car = slot.querySelector('.w6-car');
-    return car ? Math.min(2, Math.round(car.scrollLeft / Math.max(1, car.clientWidth * 0.82))) : 0;
+    return car ? Math.min(car.children.length - 1, Math.round(car.scrollLeft / Math.max(1, car.clientWidth * 0.82))) : 0;
   };
   root.addEventListener('click', async (e) => {
     if (held) return (held = false);
@@ -666,6 +773,25 @@ export function yearWrap(el, s, range, ctx, helpers) {
     if (act === 'save') {
       const pl = await createPlaylist(`Mes titres ${year}`, s.topTracks.map((t) => t.track), `Tes titres les plus écoutés en ${year}, d'après ton Boombox Wrap.`, { playCounts: Object.fromEntries(s.topTracks.filter((t) => t.track?.id).map((t) => [t.track.id, t.count])) });
       return toast('Playlist créée', { action: 'Voir', onAction: () => (location.hash = `#/playlist/${pl.id}`) });
+    }
+    if (act === 'video') {
+      const b = e.target.closest('[data-x="video"]');
+      if (b.disabled) return;
+      b.disabled = true;
+      setPaused(true);
+      const music = s.topTracks?.[0]?.track || null;
+      const ac = music ? new (window.AudioContext || window.webkitAudioContext)() : null;
+      try {
+        const vid = await wrapVideo(slides, finalIdx(), (p, ph) => (b.textContent = (ph === 'prep' ? 'Préparation… ' : 'Création… ') + Math.round(p * 100) + ' %'), { music, ac });
+        await shareFile(vid, `boombox-wrap-${year}.${vid.type.includes('mp4') ? 'mp4' : 'webm'}`);
+      } catch (err) {
+        toast(`Vidéo impossible : ${err.message}`);
+      } finally {
+        ac?.close().catch(() => {});
+        b.disabled = false;
+        b.textContent = 'Vidéo story';
+      }
+      return;
     }
     if (act === 'replay') return show(0);
     if (act === 'next') return sl.kind === 'deck' ? deckNext() : sl.kind === 'pack' ? openPack() : show(i + 1);
