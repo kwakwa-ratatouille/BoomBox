@@ -321,6 +321,7 @@ jobs:
           D="$RUNNER_TEMP/dmg"; mkdir -p "$D"
           cp -R "$RUNNER_TEMP/Boombox.app" "$D/"
           ln -s /Applications "$D/Applications"
+          cp scripts/mac/LISEZ-MOI.txt "$D/LISEZ-MOI (installation).txt"
           hdiutil create -volname Boombox -srcfolder "$D" -ov -format UDZO "$RUNNER_TEMP/Boombox-Mac.dmg"
           (cd "$RUNNER_TEMP" && ditto -c -k --keepParent Boombox.app Boombox-Mac.zip)
       - name: Publication
