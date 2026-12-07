@@ -21,15 +21,16 @@ BOOMBOX SUR MAC : INSTALLATION (2 minutes)
    - Ouvre Boombox normalement.
 
 3. UTILISER
-   - Boombox s'ouvre dans sa propre fenêtre. Si Google Chrome, Edge ou Brave est installé, la fenêtre ressemble
-     à une vraie appli. Sinon, Boombox s'ouvre dans un onglet de ton navigateur.
+   - Boombox s'ouvre dans sa propre fenêtre, comme n'importe quelle appli Mac (icône dans le Dock, cmd + Q pour
+     fermer). Aucun navigateur n'est nécessaire.
    - Connecte-toi, ou lie ton téléphone : Paramètres > Lier mes appareils, puis scanne le QR code.
    - Boombox continue de tourner en fond, même fenêtre fermée : ton téléphone peut lire par le Mac.
-   - Rouvrir : clique sur Boombox dans Applications, ou cherche-la avec Spotlight (cmd + espace, puis « Boombox »).
-   - Quitter complètement : Paramètres > « Quitter Boombox ».
+   - Rouvrir : clique sur Boombox dans le Dock ou dans Applications (astuce : clic droit sur l'icône du Dock >
+     Options > Garder dans le Dock).
+   - Arrêter aussi la musique en fond et le serveur : Paramètres > « Quitter Boombox ».
    - Lancer Boombox au démarrage du Mac : Paramètres > « Lancer Boombox au démarrage de l'ordinateur ».
 
 4. MISES À JOUR
    Automatiques : rien à faire.
 
-Il faut macOS 11 (Big Sur) ou plus récent, sur un Mac avec puce Apple (M1, M2…) ou Intel.
+Il faut macOS 12 (Monterey) ou plus récent, sur un Mac avec puce Apple (M1, M2…) ou Intel.

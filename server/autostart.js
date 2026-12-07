@@ -56,6 +56,7 @@ export function setAutostart(on, openWindow = false) {
   <key>Label</key><string>app.boombox.server</string>
   <key>ProgramArguments</key><array>${args.map((a) => `<string>${esc(a)}</string>`).join('')}</array>
   <key>RunAtLoad</key><true/>
+  <key>AbandonProcessGroup</key><true/>
 </dict></plist>
 `);
       saveState(openWindow);

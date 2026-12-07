@@ -1,10 +1,8 @@
 #!/bin/bash
-# Lanceur de Boombox sur Mac (Boombox.app/Contents/MacOS/Boombox).
+# Serveur de Boombox sur Mac (Boombox.app/Contents/Resources/boombox-server.sh), lancé par l'appli (scripts/mac/main.swift).
 # - Copie l'appli dans ~/Library/Application Support/Boombox/app à la 1re ouverture et après chaque mise à jour
 #   (le .app reste intact ; bibliothèque locale, réglages et config.json sont conservés).
-# - Démarre le serveur en arrière-plan (relancé s'il s'arrête), puis ouvre l'appli dans sa propre fenêtre
-#   (Chrome / Edge / Brave en mode application, sinon le navigateur par défaut).
-# - « Boombox --serveur » : seulement le serveur (lancement automatique à l'ouverture de session).
+# - Démarre le serveur en arrière-plan (relancé s'il s'arrête) et attend qu'il réponde.
 BUNDLE="$(cd "$(dirname "$0")/../.." && pwd)"
 SRC="$BUNDLE/Contents/Resources/app"
 SUPPORT="$HOME/Library/Application Support/Boombox"
@@ -51,17 +49,4 @@ if ! up; then
   up || "$ROOT/node/bin/node" "$ROOT/server/report.js" "Le serveur ne demarre pas" lanceur-mac >/dev/null 2>&1
 fi
 
-[ "$1" = "--serveur" ] && exit 0
-
-# Fenêtre d'appli : accélération matérielle sauf si coupée dans les Paramètres (data/pc.json)
-GPU="--enable-gpu-rasterization --ignore-gpu-blocklist"
-grep -q '"hwAccel": *false' "$ROOT/data/pc.json" 2>/dev/null && GPU="--disable-gpu"
-for b in "Google Chrome" "Microsoft Edge" "Brave Browser" "Vivaldi" "Chromium"; do
-  for d in "/Applications" "$HOME/Applications"; do
-    if [ -d "$d/$b.app" ]; then
-      open -na "$d/$b.app" --args --app="$URL" $GPU
-      exit 0
-    fi
-  done
-done
-open "$URL"
+exit 0

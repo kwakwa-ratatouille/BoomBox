@@ -287,7 +287,12 @@ jobs:
           curl -fsSL "https://github.com/cloudflare/cloudflared/releases/latest/download/cloudflared-darwin-amd64.tgz" | tar -xz -C "$R/arch/x64"
           curl -fsSL "https://github.com/yt-dlp/yt-dlp/releases/latest/download/yt-dlp_macos" -o "$R/bin/yt-dlp"
           chmod +x "$R/bin/yt-dlp" "$R"/arch/*/*
-          cp scripts/mac/Boombox "$APP/Contents/MacOS/Boombox"
+          # Appli native (fenêtre WebKit, Dock, menus) : Apple Silicon + Intel dans un seul exécutable
+          swiftc -O -target arm64-apple-macos12.0 scripts/mac/main.swift -o "$RUNNER_TEMP/bb-arm64"
+          swiftc -O -target x86_64-apple-macos12.0 scripts/mac/main.swift -o "$RUNNER_TEMP/bb-x64"
+          lipo -create "$RUNNER_TEMP/bb-arm64" "$RUNNER_TEMP/bb-x64" -output "$APP/Contents/MacOS/Boombox"
+          cp scripts/mac/boombox-server.sh "$APP/Contents/Resources/boombox-server.sh"
+          chmod +x "$APP/Contents/Resources/boombox-server.sh"
           chmod +x "$APP/Contents/MacOS/Boombox"
           # Icône : resources/icon.png → Boombox.icns
           IS="$RUNNER_TEMP/Boombox.iconset"; mkdir -p "$IS"
@@ -308,8 +313,11 @@ jobs:
             <key>CFBundleExecutable</key><string>Boombox</string>
             <key>CFBundleIconFile</key><string>Boombox</string>
             <key>CFBundlePackageType</key><string>APPL</string>
-            <key>LSMinimumSystemVersion</key><string>11.0</string>
-            <key>LSUIElement</key><true/>
+            <key>LSMinimumSystemVersion</key><string>12.0</string>
+            <key>NSHighResolutionCapable</key><true/>
+            <key>NSCameraUsageDescription</key><string>Boombox utilise la caméra pour prendre une photo à envoyer dans une conversation.</string>
+            <key>NSMicrophoneUsageDescription</key><string>Boombox utilise le micro pour la recherche et la commande vocales.</string>
+            <key>NSAppTransportSecurity</key><dict><key>NSAllowsLocalNetworking</key><true/></dict>
           </dict></plist>
           EOF
           sed -i '' 's/^          //' "$APP/Contents/Info.plist"
