@@ -43,7 +43,7 @@ export function isLocal(req) {
 
 // ---------- Tunnel ----------
 function findCloudflared() {
-  const cands = [path.join(ROOT, 'bin', 'cloudflared.exe'), 'C:\\Program Files (x86)\\cloudflared\\cloudflared.exe', 'C:\\Program Files\\cloudflared\\cloudflared.exe', path.join(process.env.LOCALAPPDATA || '', 'Microsoft', 'WinGet', 'Links', 'cloudflared.exe')];
+  const cands = [path.join(ROOT, 'bin', 'cloudflared.exe'), path.join(ROOT, 'bin', 'cloudflared'), '/opt/homebrew/bin/cloudflared', '/usr/local/bin/cloudflared', 'C:\\Program Files (x86)\\cloudflared\\cloudflared.exe', 'C:\\Program Files\\cloudflared\\cloudflared.exe', path.join(process.env.LOCALAPPDATA || '', 'Microsoft', 'WinGet', 'Links', 'cloudflared.exe')];
   for (const c of cands) if (c && fs.existsSync(c)) return c;
   try {
     execFileSync('cloudflared', ['--version'], { stdio: 'ignore', windowsHide: true });

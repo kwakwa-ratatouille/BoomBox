@@ -508,7 +508,7 @@ export async function settings(el) {
     <div class="settings-row"><div><b>Normaliser le volume</b><p>Tous les sons sont joués au même niveau sonore : fini les titres beaucoup plus forts ou plus faibles que les autres. ${isNative ? 'Sur téléphone, les sons trop forts sont baissés (sans effet sur iPhone, qui ne laisse pas une appli régler le volume).' : ''}</p></div><label class="switch"><input type="checkbox" id="s-normalize" ${setting('normalize', true) ? 'checked' : ''} ${st.ytdlp || isNative ? '' : 'disabled'}><span></span></label></div>
     <div class="settings-row"><div><b>Niveau de la normalisation</b><p>Le niveau auquel tous les sons sont ramenés, pour ton profil seulement. Plus il est haut, plus c'est fort, mais les sons calmes peuvent saturer un peu.</p></div><select class="input" id="s-norm-target"><option value="-18" ${Number(setting('normalizeTarget', -14)) === -18 ? 'selected' : ''}>Calme (-18)</option><option value="-14" ${Number(setting('normalizeTarget', -14)) === -14 ? 'selected' : ''}>Standard (-14, par défaut)</option><option value="-11" ${Number(setting('normalizeTarget', -14)) === -11 ? 'selected' : ''}>Fort (-11)</option><option value="-8" ${Number(setting('normalizeTarget', -14)) === -8 ? 'selected' : ''}>Très fort (-8)</option></select></div>
     <div class="settings-row"><div><b>Retenir la vitesse de chaque son</b><p>La vitesse que tu choisis sur un son est gardée pour ce son seulement : il la reprend à chaque écoute, et les autres restent à vitesse normale.</p></div><label class="switch"><input type="checkbox" id="s-speed-song" ${setting('speedPerSong', false) ? 'checked' : ''}><span></span></label></div>
-    ${isNative ? '' : html`<div class="settings-row"><div><b>Lancer Boombox au démarrage de Windows</b><p>Le serveur démarre tout seul avec le PC : ton téléphone peut lire et télécommander dès que le PC est allumé, et l'appli s'ouvre instantanément.</p><label class="row-flex" style="font-size:13px;gap:8px;margin-top:6px"><input type="checkbox" id="s-autostart-win"> Ouvrir aussi la fenêtre Boombox</label></div><label class="switch"><input type="checkbox" id="s-autostart"><span></span></label></div>`}
+    ${isNative ? '' : html`<div class="settings-row"><div><b>Lancer Boombox au démarrage de l’ordinateur</b><p>Le serveur démarre tout seul avec l’ordinateur : ton téléphone peut lire et télécommander dès que le PC est allumé, et l'appli s'ouvre instantanément.</p><label class="row-flex" style="font-size:13px;gap:8px;margin-top:6px"><input type="checkbox" id="s-autostart-win"> Ouvrir aussi la fenêtre Boombox</label></div><label class="switch"><input type="checkbox" id="s-autostart"><span></span></label></div><div class="settings-row" id="s-quit" hidden><div><b>Quitter Boombox</b><p>Arrête le serveur sur ce Mac (la musique s’arrête et le téléphone ne peut plus lire par cet ordinateur). Il redémarre à la prochaine ouverture de Boombox.</p></div><button class="btn ghost">Quitter</button></div>`}
     ${!isNative && /^(localhost|127\.0\.0\.1)$/.test(location.hostname) ? html`<div class="settings-row" id="s-hw"><div><b>Accélération matérielle</b><p>La carte graphique dessine Boombox : défilement et animations à la fréquence de ton écran (144 Hz, 165 Hz…). Coupe-la si l'affichage clignote ou bugue. Prend effet à la prochaine ouverture de Boombox (navigateur fermé).</p></div><label class="switch"><input type="checkbox" id="s-hwaccel" checked><span></span></label></div>
     <div class="settings-row" id="s-dldir"><div style="min-width:0"><b>Dossier des téléchargements</b><p class="ellipsis">…</p></div><button class="btn ghost">Changer</button></div>` : ''}
     ${isNative ? '' : html`<div class="settings-row"><div><b>Pré-télécharger mes titres likés</b><p>En arrière-plan, quand rien ne joue : tes likes démarrent instantanément et Boombox sollicite beaucoup moins YouTube. Utilise jusqu'à 4 Go sur ce PC.</p><p class="muted" id="s-pre-status" style="font-size:12px"></p></div><label class="switch"><input type="checkbox" id="s-predownload" ${setting('predownload', true) ? 'checked' : ''}><span></span></label></div>`}
@@ -518,7 +518,7 @@ export async function settings(el) {
       <select class="input" id="s-engine"><option value="auto">Automatique</option><option value="youtube">Lecteur YouTube</option><option value="audio" ${st.ytdlp ? '' : 'disabled'}>Audio direct (yt-dlp)</option></select></div>
 
     <h2 style="font-size:20px;margin-top:32px">Appareils</h2>
-    <div class="settings-row"><div><b>Boombox sur PC (Windows)</b><p>Installateur à donner à tes amis : Boombox s'installe en un clic (rien d'autre à installer), puis chacun lie son téléphone à son PC avec le QR code des paramètres.</p></div><a class="btn ghost" href="https://github.com/kwakwa-ratatouille/BoomBox/releases/latest/download/Boombox-Setup.exe" target="_blank" rel="noopener">Télécharger</a></div>
+    <div class="settings-row"><div><b>Boombox sur ordinateur (Windows et Mac)</b><p>À donner à tes amis : Boombox s’installe en un clic (rien d’autre à installer), puis chacun lie son téléphone à son ordinateur avec le QR code des paramètres. Sur Mac : glisser Boombox dans Applications, puis la 1re fois clic droit → Ouvrir.</p></div><div class="row-flex" style="gap:8px"><a class="btn ghost" href="https://github.com/kwakwa-ratatouille/BoomBox/releases/latest/download/Boombox-Setup.exe" target="_blank" rel="noopener">Windows</a><a class="btn ghost" href="https://github.com/kwakwa-ratatouille/BoomBox/releases/latest/download/Boombox-Mac.dmg" target="_blank" rel="noopener">Mac</a></div></div>
     <div class="settings-row"><div><b>Suivre mes autres appareils</b><p>Quand rien ne joue ici, cet appareil affiche en direct le son qui passe sur ton téléphone ou ton PC, sans le jouer (comme Spotify). Pause et suivant pilotent l'autre appareil ; lancer un son ici le joue ici.</p></div><label class="switch"><input type="checkbox" id="s-follow" ${setting('followDevices', true) ? 'checked' : ''}><span></span></label></div>
     <div class="settings-row"><div><b>Nom de cet appareil</b><p>Affiché dans la liste des appareils et dans les Jams.</p></div><input class="input" id="s-dname" value="${state.device.name}" maxlength="40"></div>
 
@@ -659,13 +659,18 @@ export async function settings(el) {
     const win = el.querySelector('#s-autostart-win');
     api('/api/autostart').then((st) => {
       if (!st.supported) return sw.closest('.settings-row').remove();
+      if (st.os === 'mac') {
+        const q = el.querySelector('#s-quit');
+        q.hidden = false;
+        q.querySelector('button').onclick = () => confirm('Quitter Boombox sur ce Mac ?') && api('/api/quit', { method: 'POST' }).then(() => toast('Boombox est arrêté')).catch(() => {});
+      }
       sw.checked = st.on;
       win.checked = st.openWindow;
     }).catch(() => {});
     const apply = async () => {
       try {
         const st = await api('/api/autostart', { method: 'POST', body: { on: sw.checked, openWindow: win.checked } });
-        toast(st.on ? (st.openWindow ? 'Boombox s’ouvrira au démarrage de Windows' : 'Le serveur Boombox démarrera avec Windows') : 'Démarrage automatique désactivé');
+        toast(st.on ? (st.openWindow ? `Boombox s’ouvrira au démarrage ${st.os === 'mac' ? 'du Mac' : 'de Windows'}` : `Le serveur Boombox démarrera avec ${st.os === 'mac' ? 'le Mac' : 'Windows'}`) : 'Démarrage automatique désactivé');
       } catch (err) {
         toast('Impossible : ' + err.message);
       }

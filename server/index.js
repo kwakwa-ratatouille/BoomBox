@@ -115,14 +115,14 @@ app.get('/api/local/cover/:id', wrap(async (req, res) => {
 app.post('/api/download', wrap(async (req, res) => {
   if (!relay.isLocal(req)) return res.status(403).json({ error: 'Depuis ce PC uniquement' });
   const r = await local.downloadTracks((req.body?.tracks || []).slice(0, 2000), req.body?.name || '', download);
-  if (req.body?.open) execFile('explorer.exe', [r.dir], () => {});
+  if (req.body?.open) openPath(r.dir);
   res.json(r);
 }));
 app.post('/api/download/open', (req, res) => {
   if (!relay.isLocal(req)) return res.status(403).end();
   const dir = local.downloadDir(req.body?.name || '');
   fs.mkdirSync(dir, { recursive: true });
-  execFile('explorer.exe', [dir], () => {});
+  openPath(dir);
   res.json({ ok: true });
 });
 // Dossier où vont les téléchargements : lu, choisi dans la fenêtre « Parcourir » de Windows, ou remis par défaut
@@ -138,6 +138,10 @@ app.post('/api/download/folder', wrap(async (req, res) => {
 }));
 // Fenêtre Windows « Choisir un dossier », au premier plan ; renvoie le chemin choisi, ou '' si annulé
 function pickFolder(start) {
+  if (process.platform === 'darwin') {
+    const as = 'try\nPOSIX path of (choose folder with prompt "Dossier où Boombox range les sons téléchargés" default location (POSIX file (system attribute "BBX_START")))\non error\nreturn ""\nend try';
+    return new Promise((resolve) => execFile('osascript', ['-e', as], { env: { ...process.env, BBX_START: start }, timeout: 10 * 60e3 }, (e, out) => resolve(e ? '' : String(out).trim().replace(/\/$/, ''))));
+  }
   const ps = `[Console]::OutputEncoding = [Text.Encoding]::UTF8
 Add-Type -AssemblyName System.Windows.Forms
 $d = New-Object System.Windows.Forms.FolderBrowserDialog
@@ -148,13 +152,27 @@ $f = New-Object System.Windows.Forms.Form -Property @{ TopMost = $true; ShowInTa
 if ($d.ShowDialog($f) -eq 'OK') { $d.SelectedPath }`;
   return new Promise((resolve) => execFile('powershell.exe', ['-NoProfile', '-STA', '-Command', ps], { env: { ...process.env, BBX_START: start }, windowsHide: true, timeout: 10 * 60e3 }, (e, out) => resolve(e ? '' : String(out).trim())));
 }
+// Ouvre un dossier ou une adresse avec le programme par défaut (Explorateur / Finder / navigateur)
+function openPath(p) {
+  if (process.platform === 'darwin') return execFile('open', [p], () => {});
+  if (/^https?:/.test(p)) return execFile('rundll32.exe', ['url.dll,FileProtocolHandler', p], () => {});
+  execFile('explorer.exe', [p], () => {});
+}
+// Quitter Boombox (Mac : pas d'icône près de l'horloge) ; le lanceur ne relance pas le serveur après ça
+app.post('/api/quit', (req, res) => {
+  if (!relay.isLocal(req)) return res.status(403).end();
+  fs.mkdirSync(path.join(ROOT, 'cache'), { recursive: true });
+  fs.writeFileSync(path.join(ROOT, 'cache', 'quit'), '1');
+  res.json({ ok: true });
+  setTimeout(() => process.exit(0), 300);
+});
 app.delete('/api/audio-cache/:id', (req, res) => res.json({ ok: forget(req.params.id) }));
 // Ouvre une page Boombox en ligne (connexion Google) dans le navigateur par défaut du PC : depuis la fenêtre d'appli,
 // la fenêtre surgissante de Google ne s'ouvrait pas (ou restait cachée derrière)
 app.post('/api/open-browser', (req, res) => {
   const url = String(req.body?.url || '');
   if (!relay.isLocal(req) || !/^https:\/\/musikal-b72d1\.(web\.app|firebaseapp\.com)\//.test(url)) return res.status(403).end();
-  execFile('rundll32.exe', ['url.dll,FileProtocolHandler', url], () => {});
+  openPath(url);
   res.json({ ok: true });
 });
 // Télécommande directe entre appareils par ce PC (même Wi-Fi, ou tunnel avec sa clé) : quelques dizaines de ms au

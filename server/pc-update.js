@@ -21,7 +21,10 @@ const REPO = 'kwakwa-ratatouille/BoomBox';
 const ATTEMPT = path.join(ROOT, 'cache', 'update-attempt.json');
 const SETUP_LOG = path.join(os.tmpdir(), 'Boombox-update.log');
 
-const installed = () => process.platform === 'win32' && fs.existsSync(path.join(ROOT, 'node', 'node.exe')) && !fs.existsSync(path.join(ROOT, '.git'));
+const MAC = process.platform === 'darwin';
+const installed = () =>
+  !fs.existsSync(path.join(ROOT, '.git')) &&
+  ((process.platform === 'win32' && fs.existsSync(path.join(ROOT, 'node', 'node.exe'))) || (MAC && fs.existsSync(path.join(ROOT, 'node', 'bin', 'node')) && fs.existsSync(path.join(ROOT, 'app-path.txt'))));
 const readJson = (f) => {
   try {
     return JSON.parse(fs.readFileSync(f, 'utf8'));
@@ -79,7 +82,7 @@ async function updateApp() {
   const local = readJson(path.join(ROOT, 'pc-version.json'));
   if (!local?.version || installing) return;
   const r = await fetch(`https://api.github.com/repos/${REPO}/releases/latest`, { headers: { 'user-agent': 'Boombox' } }).then((x) => (x.ok ? x.json() : null));
-  const asset = r?.assets?.find((a) => a.name === 'Boombox-Setup.exe');
+  const asset = r?.assets?.find((a) => a.name === (MAC ? 'Boombox-Mac.zip' : 'Boombox-Setup.exe'));
   if (!asset || !newer(r.tag_name, local.version)) return;
   const tried = readJson(ATTEMPT);
   if (tried?.version === r.tag_name && newer(tried.version, local.version)) {
@@ -95,7 +98,7 @@ async function updateApp() {
   }
   if (Date.now() - lastPlay < 10 * 60e3) return; // musique en cours : on réessaiera plus tard
   installing = true;
-  const exe = path.join(os.tmpdir(), `Boombox-Setup-${r.tag_name}.exe`);
+  const exe = path.join(os.tmpdir(), MAC ? `Boombox-Mac-${r.tag_name}.zip` : `Boombox-Setup-${r.tag_name}.exe`);
   try {
     if (!fs.existsSync(exe) || fs.statSync(exe).size !== asset.size) {
       const buf = Buffer.from(await fetch(asset.browser_download_url).then((x) => (x.ok ? x.arrayBuffer() : Promise.reject(new Error(`installateur ${x.status}`)))));
@@ -106,6 +109,15 @@ async function updateApp() {
     // Détaché : l'installateur arrête ce serveur puis le relance (voir scripts/boombox.iss)
     fs.mkdirSync(path.dirname(ATTEMPT), { recursive: true });
     fs.writeFileSync(ATTEMPT, JSON.stringify({ version: r.tag_name, at: Date.now() }));
+    if (MAC) {
+      // Mac : nouveau Boombox.app déplié à côté de l'ancien, échangé, puis relancé (le lanceur recopie les
+      // fichiers dans Application Support). Détaché : ce serveur est arrêté par le lanceur du nouveau .app.
+      const app = fs.readFileSync(path.join(ROOT, 'app-path.txt'), 'utf8').trim();
+      const sh = `set -e; T="$(mktemp -d)"; ditto -x -k "$ZIP" "$T"; xattr -dr com.apple.quarantine "$T/Boombox.app" 2>/dev/null || true; ` +
+        `rm -rf "$APP.old"; mv "$APP" "$APP.old"; mv "$T/Boombox.app" "$APP"; rm -rf "$APP.old" "$T"; "$APP/Contents/MacOS/Boombox" --serveur`;
+      spawn('/bin/bash', ['-c', sh], { detached: true, stdio: 'ignore', env: { ...process.env, ZIP: exe, APP: app } }).unref();
+      return;
+    }
     spawn(exe, ['/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', `/LOG=${SETUP_LOG}`], { detached: true, stdio: 'ignore', windowsHide: true }).unref();
   } catch (e) {
     installing = false;

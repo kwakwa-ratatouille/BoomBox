@@ -12,7 +12,7 @@ on:
     # pointait vers des versions déjà supprimées (« Boombox.ipa doesn't exist »).
     # updater.js en fait partie : c'est lui qui installe les mises à jour, une erreur dedans ne peut pas se corriger en ligne.
     # server/, Boombox.cmd, tray.ps1, boombox.iss : dans l'installateur PC, qui ne se met pas à jour en ligne
-    paths: ['public/js/updater.js', 'server/**', 'Boombox.cmd', 'scripts/tray.ps1', 'scripts/open.ps1', 'scripts/boombox.iss','mobile/plugins/**', 'mobile/ios-app/**', 'resources/**', 'capacitor.config.json', 'package.json', '.github/workflows/mobile.yml']
+    paths: ['public/js/updater.js', 'server/**', 'Boombox.cmd', 'scripts/tray.ps1', 'scripts/open.ps1', 'scripts/boombox.iss', 'scripts/mac/**', 'mobile/plugins/**', 'mobile/ios-app/**', 'resources/**', 'capacitor.config.json', 'package.json', '.github/workflows/mobile.yml']
   workflow_dispatch:
 
 permissions:
@@ -258,9 +258,83 @@ jobs:
           name: Boombox ${{ env.VERSION }}
           files: ${{ runner.temp }}/Boombox-Setup.exe
 
+  # Mac : Boombox.app (Apple Silicon + Intel) avec Node.js, yt-dlp et cloudflared inclus, en .dmg (installation)
+  # et en .zip (mise à jour automatique, server/pc-update.js). Non signé : 1re ouverture par clic droit → Ouvrir.
+  mac:
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - name: Boombox.app
+        run: |
+          set -e
+          APP="$RUNNER_TEMP/Boombox.app"
+          R="$APP/Contents/Resources/app"
+          mkdir -p "$APP/Contents/MacOS" "$R/bin" "$R/arch/arm64" "$R/arch/x64" "$R/mobile" "$R/resources"
+          cp -R server public package.json package-lock.json "$R/"
+          cp -R mobile/plugins "$R/mobile/plugins"
+          cp resources/icon.png "$R/resources/"
+          echo "{\"version\":\"$VERSION\"}" > "$R/pc-version.json"
+          (cd "$R" && npm ci --omit=dev --ignore-scripts)
+          NV=$(node -v)
+          for A in arm64 x64; do
+            curl -fsSL "https://nodejs.org/dist/$NV/node-$NV-darwin-$A.tar.gz" | tar -xz -C "$RUNNER_TEMP"
+            cp "$RUNNER_TEMP/node-$NV-darwin-$A/bin/node" "$R/arch/$A/node"
+          done
+          curl -fsSL "https://github.com/cloudflare/cloudflared/releases/latest/download/cloudflared-darwin-arm64.tgz" | tar -xz -C "$R/arch/arm64"
+          curl -fsSL "https://github.com/cloudflare/cloudflared/releases/latest/download/cloudflared-darwin-amd64.tgz" | tar -xz -C "$R/arch/x64"
+          curl -fsSL "https://github.com/yt-dlp/yt-dlp/releases/latest/download/yt-dlp_macos" -o "$R/bin/yt-dlp"
+          chmod +x "$R/bin/yt-dlp" "$R"/arch/*/*
+          cp scripts/mac/Boombox "$APP/Contents/MacOS/Boombox"
+          chmod +x "$APP/Contents/MacOS/Boombox"
+          # Icône : resources/icon.png → Boombox.icns
+          IS="$RUNNER_TEMP/Boombox.iconset"; mkdir -p "$IS"
+          for s in 16 32 128 256 512; do
+            sips -z $s $s resources/icon.png --out "$IS/icon_${s}x${s}.png" >/dev/null
+            sips -z $((s*2)) $((s*2)) resources/icon.png --out "$IS/icon_${s}x${s}@2x.png" >/dev/null
+          done
+          iconutil -c icns "$IS" -o "$APP/Contents/Resources/Boombox.icns"
+          cat > "$APP/Contents/Info.plist" <<EOF
+          <?xml version="1.0" encoding="UTF-8"?>
+          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+          <plist version="1.0"><dict>
+            <key>CFBundleName</key><string>Boombox</string>
+            <key>CFBundleDisplayName</key><string>Boombox</string>
+            <key>CFBundleIdentifier</key><string>app.boombox.mac</string>
+            <key>CFBundleVersion</key><string>$VERSION</string>
+            <key>CFBundleShortVersionString</key><string>$VERSION</string>
+            <key>CFBundleExecutable</key><string>Boombox</string>
+            <key>CFBundleIconFile</key><string>Boombox</string>
+            <key>CFBundlePackageType</key><string>APPL</string>
+            <key>LSMinimumSystemVersion</key><string>11.0</string>
+            <key>LSUIElement</key><true/>
+          </dict></plist>
+          EOF
+          sed -i '' 's/^          //' "$APP/Contents/Info.plist"
+          # Signature ad hoc (obligatoire pour lancer des programmes sur les Mac Apple Silicon)
+          codesign --force --deep -s - "$APP"
+      - name: Disque d'installation et archive
+        run: |
+          set -e
+          D="$RUNNER_TEMP/dmg"; mkdir -p "$D"
+          cp -R "$RUNNER_TEMP/Boombox.app" "$D/"
+          ln -s /Applications "$D/Applications"
+          hdiutil create -volname Boombox -srcfolder "$D" -ov -format UDZO "$RUNNER_TEMP/Boombox-Mac.dmg"
+          (cd "$RUNNER_TEMP" && ditto -c -k --keepParent Boombox.app Boombox-Mac.zip)
+      - name: Publication
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ env.TAG }}
+          name: Boombox ${{ env.VERSION }}
+          files: |
+            ${{ runner.temp }}/Boombox-Mac.dmg
+            ${{ runner.temp }}/Boombox-Mac.zip
+
   # Ménage : on ne garde que les 3 versions les plus récentes (et leurs étiquettes), une fois les appli publiées
   cleanup:
-    needs: [ios, android, windows]
+    needs: [ios, android, windows, mac]
     runs-on: ubuntu-latest
     steps:
       - name: Suppression des anciennes versions
