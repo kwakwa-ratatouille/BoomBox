@@ -1,5 +1,6 @@
 // Paroles (synchronisées si possible) : le serveur interroge plusieurs sources, voir server/lyrics.js.
-import { api, on } from './state.js';
+import { api, on, getMyLyrics, saveMyLyrics } from './state.js';
+import { promptText, toast } from './ui.js';
 import { player, ctl } from './player.js';
 import { esc, artistNames, icon, fmtTime } from './ui.js';
 import { keepAwake } from './awake.js';
@@ -21,7 +22,11 @@ export function getLyrics(track) {
     const qs = new URLSearchParams({ videoId: track.id, title, artist: track.artists?.[0]?.name || artistNames(track) });
     if (track.album?.name) qs.set('album', track.album.name);
     if (track.duration) qs.set('duration', String(Math.round(track.duration)));
-    cache.set(track.id, api(`/api/lyrics?${qs}`).then(parse).catch(() => null));
+    // Paroles ajoutées à la main d'abord, sinon les sources en ligne
+    cache.set(track.id, getMyLyrics(track.id).then((mine) => {
+      if (mine?.text) return parse(/\[\d+:\d+/.test(mine.text) ? { synced: mine.text, plain: mine.text, source: 'ajoutées par toi', mine: true } : { plain: mine.text, source: 'ajoutées par toi', mine: true });
+      return api(`/api/lyrics?${qs}`).then(parse);
+    }).catch(() => null));
   }
   return cache.get(track.id);
 }
@@ -40,9 +45,9 @@ function parse(data) {
       }
     }
     lines.sort((a, b) => a.t - b.t);
-    if (lines.length) return { synced: true, lines, source: data.source };
+    if (lines.length) return { synced: true, lines, source: data.source, mine: !!data.mine };
   }
-  if (data.plain) return { synced: false, lines: data.plain.split('\n').map((text) => ({ text: text || ' ' })), source: data.source };
+  if (data.plain) return { synced: false, lines: data.plain.split('\n').map((text) => ({ text: text || ' ' })), source: data.source, mine: !!data.mine };
   if (data.instrumental) return { synced: false, lines: [{ text: '♪ Instrumental ♪' }], source: data.source };
   return null;
 }
@@ -62,17 +67,40 @@ export function mountLyrics(el, track) {
   scroller.addEventListener('wheel', onScroll, { passive: true });
   scroller.addEventListener('touchmove', onScroll, { passive: true });
 
-  getLyrics(track).then((l) => {
+  // Ajouter ou modifier les paroles de ce son à la main
+  const edit = async () => {
+    const cur = await getMyLyrics(track.id);
+    const text = await promptText(`Paroles de « ${track.title} »`, {
+      value: cur?.text || '',
+      multiline: true,
+      label: 'Enregistrer',
+      placeholder: 'Colle les paroles ici (une ligne par ligne chantée).\nAstuce : au format LRC ([01:23.45] ligne), elles défilent avec le son.',
+      hint: 'Laisse vide puis Enregistrer pour supprimer tes paroles et revenir à la recherche automatique.',
+    });
+    if (text == null) return;
+    try {
+      await saveMyLyrics(track.id, text);
+    } catch (e) {
+      return toast(e.message);
+    }
+    cache.delete(track.id);
+    toast(text.trim() ? 'Paroles enregistrées' : 'Paroles supprimées');
+    load();
+  };
+  const load = () => getLyrics(track).then((l) => {
     if (!alive) return;
     lyr = l;
+    lastIdx = -1;
     if (!l) {
-      el.innerHTML = '<p class="muted" style="padding:24px 0">Pas de paroles disponibles pour ce titre.</p>';
+      el.innerHTML = '<p class="muted" style="padding:24px 0">Pas de paroles trouvées pour ce titre.</p><button class="outline-btn lyr-add" type="button">Ajouter les paroles</button>';
+      el.querySelector('.lyr-add').onclick = (e) => (e.stopPropagation(), edit());
       return;
     }
-    el.innerHTML = `<div class="lyrics-source">${l.source ? `Paroles : ${esc(l.source)}${l.synced ? '' : ' · non synchronisées'}` : ''}<button class="lyr-share" type="button">Partager des paroles</button></div>`
+    el.innerHTML = `<div class="lyrics-source">${l.source ? `Paroles : ${esc(l.source)}${l.synced ? '' : ' · non synchronisées'}` : ''}<button class="lyr-share" type="button">Partager des paroles</button><button class="lyr-share lyr-edit" type="button">${l.mine ? 'Modifier' : 'Corriger'}</button></div>`
       + `<div class="lyrics ${l.synced ? '' : 'plain'}">${l.lines.map((x, i) => `<p data-i="${i}">${esc(x.text)}</p>`).join('')}</div>`
       + (l.synced ? '<button class="lyr-resync hidden" type="button">↻ Revenir au son</button>' : '');
     el.querySelector('.lyr-share').onclick = (e) => (e.stopPropagation(), pickLyricLines(track, l));
+    el.querySelector('.lyr-edit').onclick = (e) => (e.stopPropagation(), edit());
     if (l.synced) {
       // Paroles déplacées à la main : un bouton les recale sur le passage en cours du son
       el.querySelector('.lyr-resync').onclick = (e) => {
@@ -89,6 +117,7 @@ export function mountLyrics(el, track) {
     }
     tick();
   });
+  load();
 
   // Recentre la ligne en cours en faisant défiler SEULEMENT le cadre des paroles (avant : toute la page bougeait
   // avec, ce qui faisait sauter le lecteur plein écran sur téléphone). Doux, et seulement si la ligne sort du milieu.

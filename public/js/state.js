@@ -1034,3 +1034,20 @@ export async function restoreLibrary(data) {
 }
 
 export { serverTimestamp, collection };
+
+// ---------- Paroles ajoutées à la main ----------
+// Pour un son dont aucune source n'a les paroles : collées par l'utilisateur, gardées dans son profil (tous ses
+// appareils). Texte simple, ou format LRC ([01:23.45] ligne) pour des paroles synchronisées.
+export async function getMyLyrics(id) {
+  try {
+    const s = await getDoc(pref('lyrics', id));
+    return s.exists() ? s.data() : null;
+  } catch {
+    return null;
+  }
+}
+export async function saveMyLyrics(id, text) {
+  const t = String(text || '').trim();
+  if (!t) return deleteDoc(pref('lyrics', id));
+  return setDoc(pref('lyrics', id), { text: t.slice(0, 30000), updatedAt: Date.now() });
+}
