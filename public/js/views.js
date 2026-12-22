@@ -1,7 +1,7 @@
 // Pages principales : accueil, recherche, titres likés, playlists, albums, artistes, nouveautés, bibliothèque.
 import { pixelBackdrop, accentPalette, accentColor, isPixelDA, BACKDROP_STYLES, usableColor } from './pixel-bg.js';
 import { html, raw, esc, icon, fmtTotal, fmtAgo, plural, toast, promptText, confirmBox, contextMenu, dominantColor, artistLinks, debounce, modal } from './ui.js';
-import { state, api, ls, removeFromPlaylist, emit, setting, saveSettings, toggleFollow, isFollowing, createPlaylist, addToPlaylist, getHistory, updatePlaylist, deletePlaylist, restorePlaylist, purgePlaylist, TRASH_DAYS, sharePlaylist, movePlaylist, moveRoot, rootEntries, folderOf, followMany, setKnownReleases, setFollowThumbs, likeAllPlaylistTracks, createFolder, renameFolder, deleteFolder, movePlaylistToFolder, removeItems, isLiked, toggleLike } from './state.js';
+import { state, api, ls, removeFromPlaylist, emit, setting, saveSettings, toggleFollow, isFollowing, createPlaylist, addToPlaylist, getHistory, updatePlaylist, deletePlaylist, restorePlaylist, purgePlaylist, TRASH_DAYS, sharePlaylist, movePlaylist, moveRoot, rootEntries, folderOf, followMany, setKnownReleases, setFollowThumbs, likeAllPlaylistTracks, createFolder, renameFolder, deleteFolder, movePlaylistToFolder, removeItems, isLiked, toggleLike, movePlaylistItem } from './state.js';
 import { player, ctl, TRANSITION_NAMES } from './player.js';
 import { sync } from './sync.js';
 import { cover, playlistCover, likedCover, trackList, card, rememberTracks, playlistSubmenu, playKey, openPlaylistPicker, registerCard } from './components.js';
@@ -761,6 +761,7 @@ const SORT_LABELS = { added: 'Ajoutés récemment', title: 'Titre', artist: 'Art
 function toolsHtml(customLabel = 'Ordre personnalisé') {
   return html`<div class="list-tools" data-custom-label="${customLabel}">
     <div class="lt-search"><button class="icon-btn" id="filter-btn" type="button" title="Rechercher dans la playlist" aria-label="Rechercher dans la playlist">${icon('search')}</button><input placeholder="Rechercher dans la playlist" id="filter" aria-label="Filtrer"></div>
+    <button class="lt-reorder hidden" id="reorder" type="button" title="Changer l’ordre des sons à la main">${icon('drag', 16)}<span>Réorganiser</span></button>
     <button class="lt-sort" id="sort" type="button" title="Trier"><span></span>${icon('sortList')}</button></div>`;
 }
 
@@ -785,8 +786,22 @@ function wireTools(el, key, getTracks, renderList, afterRender = null) {
     if (rev) tr = tr.slice().reverse();
     sortBtn.querySelector('span').textContent = (SORT_LABELS[mode] || customLabel) + (rev ? ' (inversé)' : '');
     // La lecture suit l'ordre affiché ; le glisser-déposer reste réservé à l'ordre perso, non inversé
+    const plId = key.startsWith('pl.') ? key.slice(3) : null;
+    const canReorder = !!plId && mode === 'custom' && !q && !rev;
+    const rb = el.querySelector('#reorder');
+    rb.classList.toggle('hidden', !canReorder);
+    const on = canReorder && reorderOn.has(key);
+    rb.classList.toggle('on', on);
+    rb.querySelector('span').textContent = on ? 'Terminé' : 'Réorganiser';
+    tools.classList.toggle('reordering', on);
+    if (on) return mountReorder(el.querySelector('#list'), tr, plId);
     el.querySelector('#list').innerHTML = String(renderList(tr, mode === 'custom' && !q && !rev));
     afterRender?.(el.querySelector('#list'), tr);
+  };
+  el.querySelector('#reorder').onclick = () => {
+    if (reorderOn.has(key)) reorderOn.delete(key);
+    else reorderOn.add(key);
+    apply();
   };
   const openSearch = (open) => {
     tools.classList.toggle('searching', open);
@@ -811,6 +826,86 @@ function wireTools(el, key, getTracks, renderList, afterRender = null) {
     ]);
   };
   apply();
+}
+
+// ---------- Réorganiser une playlist à la main ----------
+// Mode activé par le bouton « Réorganiser » (ordre personnalisé seulement) : chaque son a une poignée qu'on attrape
+// à la souris ou au doigt pour le déplacer ; la liste bouge en direct et défile toute seule près des bords.
+// Le mode reste actif quand la page se redessine (après chaque déplacement enregistré).
+const reorderOn = new Set();
+function mountReorder(list, tracks, playlistId) {
+  list.innerHTML = String(html`<p class="muted ro-hint">Attrape un son par sa poignée <span class="ro-hint-grip">${icon('drag', 16)}</span> et fais-le glisser à sa nouvelle place.</p>
+    <div class="ro-list">${tracks.map((t, i) => html`<div class="ro-row" data-i="${i}">${cover(t, '', 60)}<div class="t-text"><span class="t-title ellipsis">${t.title}</span><span class="t-artists muted ellipsis">${(t.artists || []).map((a) => a.name).join(', ')}</span></div><button class="ro-grip" type="button" aria-label="Déplacer « ${t.title} »">${icon('drag', 22)}</button></div>`)}</div>`);
+  const box = list.querySelector('.ro-list');
+  let drag = null;
+  // Cadre qui défile (la page de l'appli), pour le défilement automatique près des bords
+  const scroller = () => {
+    for (let n = box; n && n !== document.body; n = n.parentElement) {
+      const o = getComputedStyle(n).overflowY;
+      if ((o === 'auto' || o === 'scroll') && n.scrollHeight > n.clientHeight) return n;
+    }
+    return document.scrollingElement;
+  };
+  const place = (y) => {
+    const rows = [...box.children].filter((r) => r !== drag.row);
+    const after = rows.find((r) => {
+      const b = r.getBoundingClientRect();
+      return y < b.top + b.height / 2;
+    });
+    if (after) box.insertBefore(drag.row, after);
+    else box.appendChild(drag.row);
+  };
+  const autoScroll = () => {
+    if (!drag) return;
+    const sc = drag.sc;
+    const r = sc === document.scrollingElement ? { top: 0, bottom: innerHeight } : sc.getBoundingClientRect();
+    const edge = 70;
+    const v = drag.y < r.top + edge ? -(r.top + edge - drag.y) : drag.y > r.bottom - edge ? drag.y - (r.bottom - edge) : 0;
+    if (v) {
+      sc.scrollTop += Math.max(-22, Math.min(22, v / 3));
+      place(drag.y);
+    }
+    drag.raf = requestAnimationFrame(autoScroll);
+  };
+  box.addEventListener('pointerdown', (e) => {
+    // Souris : toute la ligne s'attrape ; doigt : seulement la poignée (le reste de la ligne fait défiler la liste)
+    const row = e.target.closest('.ro-row');
+    if (!row || (e.pointerType !== 'mouse' && !e.target.closest('.ro-grip')) || e.button > 0) return;
+    e.preventDefault();
+    drag = { row, from: [...box.children].indexOf(row), y: e.clientY, sc: scroller(), id: e.pointerId };
+    row.classList.add('dragging');
+    box.classList.add('active');
+    try {
+      row.setPointerCapture(e.pointerId);
+    } catch {}
+    navigator.vibrate?.(15);
+    drag.raf = requestAnimationFrame(autoScroll);
+  });
+  box.addEventListener('pointermove', (e) => {
+    if (!drag || e.pointerId !== drag.id) return;
+    e.preventDefault();
+    drag.y = e.clientY;
+    place(e.clientY);
+  });
+  const end = async (e) => {
+    if (!drag || e.pointerId !== drag.id) return;
+    const { row, from, raf } = drag;
+    cancelAnimationFrame(raf);
+    drag = null;
+    row.classList.remove('dragging');
+    box.classList.remove('active');
+    const to = [...box.children].indexOf(row);
+    if (to === from || to < 0) return;
+    // Numéros des lignes remis dans l'ordre affiché (le déplacement suivant part de la bonne place)
+    [...box.children].forEach((r, i) => (r.dataset.i = i));
+    try {
+      await movePlaylistItem(playlistId, from, to);
+    } catch (err) {
+      toast(err.message);
+    }
+  };
+  box.addEventListener('pointerup', end);
+  box.addEventListener('pointercancel', end);
 }
 
 // ======================= PLAYLIST LOCALE =======================
