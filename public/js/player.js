@@ -507,6 +507,15 @@ class AudioEngine {
   duration() { return this.pending ? 0 : isFinite(this.a.duration) ? this.a.duration : 0; }
 }// ---------- Lecteur ----------
 const isBanned = (id) => !!id && setting('banned', []).includes(id);
+// Sauvegarde de la file : sons allégés (seulement ce qu'il faut pour les afficher et les lire), au plus 4000
+const SAVE_MAX = 4000;
+const slimTrack = (t) => t && { id: t.id, title: t.title, artists: (t.artists || []).map((a) => ({ name: a.name, id: a.id })), album: t.album ? { name: t.album.name, id: t.album.id } : null, thumb: t.thumb, duration: t.duration, ...(t.local && { local: t.local }), ...(t.autoplay && { autoplay: true }), ...(t.discovery && { discovery: true }) };
+function savedQueue(list, order, pos) {
+  const keep = list.slice(0, SAVE_MAX).map(slimTrack);
+  const kept = order.filter((i) => i < keep.length);
+  const before = order.slice(0, Math.max(0, pos)).filter((i) => i < keep.length).length;
+  return { list: keep, order: kept, pos: pos < 0 ? pos : Math.min(before, kept.length - 1) };
+}
 const shuffleArr = (a) => {
   for (let i = a.length - 1; i > 0; i--) {
     const j = Math.floor(Math.random() * (i + 1));
@@ -623,10 +632,19 @@ export const player = {
     this.engines.audio = new AudioEngine(handlers);
     this.engine = this._preferredEngine();
     const saved = ls.get(`boombox.player.${state.profile.id}`);
+    // File rangée à part (voir _persist) ; anciennes sauvegardes : tout dans la même entrée
+    const sq = ls.get(`boombox.queue.${state.profile.id}`);
+    if (saved && sq?.list) Object.assign(saved, { list: sq.list, order: sq.order || [] });
     if (saved) {
       Object.assign(this, { list: saved.list || [], order: saved.order || [], pos: saved.pos ?? -1, userQueue: saved.userQueue || [], context: saved.context, shuffle: !!saved.shuffle, discover: !!saved.shuffle && !!saved.discover, repeat: saved.repeat || 'off', volume: saved.volume ?? 0.8, muted: !!saved.muted, rate: saved.rate || 1 });
       this.track = saved.track || null;
       this._restoreAt = saved.position || 0;
+      // Ordre de lecture abîmé par une ancienne sauvegarde (sons au-delà du 500e perdus) : on retire les cases vides
+      if (this.order.some((i) => !this.list[i])) {
+        const before = this.order.slice(0, Math.max(0, this.pos)).filter((i) => this.list[i]).length;
+        this.order = this.order.filter((i) => this.list[i]);
+        if (this.pos >= 0) this.pos = Math.min(before, this.order.length - 1);
+      }
       this._played = new Set(this.order.slice(0, this.pos + 1).map((i) => this.list[i]?.id));
     }
     this._applyVolume();
@@ -638,7 +656,10 @@ export const player = {
     // File modifiée (ajout, saut…) : on recalcule l'enchaînement prévu
     bus.addEventListener('player:queue', () => this._mixPlan !== undefined && this._automixOn() && setTimeout(() => this._planNext(), 0));
     this._setupMediaSession();
-    window.addEventListener('beforeunload', () => this._persist());
+    window.addEventListener('beforeunload', () => this._persistNow());
+    // iPhone : l'appli passe en arrière-plan (elle peut être fermée ensuite sans prévenir) → sauvegarde immédiate
+    window.addEventListener('pagehide', () => this._persistNow());
+    document.addEventListener('visibilitychange', () => document.hidden && this._persistNow());
     // Appli fermée en plein son : le temps écouté jusque-là est noté
     window.addEventListener('pagehide', () => this._histEntry && setHeard(this._histEntry, this._heard));
     document.addEventListener('visibilitychange', () => document.hidden && this._histEntry && setHeard(this._histEntry, this._heard));
@@ -1562,12 +1583,27 @@ export const player = {
   },
   _n: 0,
 
+  // Sauvegarde regroupée : plusieurs demandes rapprochées (lancer une playlist en fait plusieurs) = une seule écriture,
+  // faite juste après, pour ne pas ralentir le moment du clic
   _persist() {
+    clearTimeout(this._persistT);
+    this._persistT = setTimeout(() => this._persistNow(), 400);
+  },
+  _persistNow() {
+    clearTimeout(this._persistT);
     if (!state.profile) return;
-    ls.set(`boombox.player.${state.profile.id}`, {
-      list: this.list.slice(0, 500),
-      order: this.order.slice(0, 500),
-      pos: this.pos,
+    const pid = state.profile.id;
+    // Liste entière (jusqu'à 4000 sons, allégés) et ordre de lecture complet, rangés à part et réécrits seulement
+    // quand ils changent. Avant : 500 premiers sons seulement mais l'ordre mélangé entier (après une relance, l'aléatoire
+    // ne tournait plus que sur une partie de la playlist), et toute la liste réécrite toutes les 5 s (saccades sur iPhone)
+    const q = savedQueue(this.list, this.order, this.pos);
+    const sig = `${q.list.length}|${q.order.length}|${q.list[0]?.id}|${q.list[q.list.length - 1]?.id}|${q.order.slice(0, 8).join()}|${q.order.slice(-8).join()}`;
+    if (sig !== this._queueSig) {
+      this._queueSig = sig;
+      ls.set(`boombox.queue.${pid}`, { list: q.list, order: q.order });
+    }
+    ls.set(`boombox.player.${pid}`, {
+      pos: q.pos,
       userQueue: this.userQueue,
       context: this.context,
       shuffle: this.shuffle, discover: !!this.discover,
