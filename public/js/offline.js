@@ -7,6 +7,23 @@ import { toast } from './ui.js';
 // Petite taille de pochette (comme les listes de sons) : moins de place sur le téléphone
 const sizedThumb = (u) => (/googleusercontent\.com|ggpht\.com/.test(u) ? u.replace(/=w\d+-h\d+/, '=w226-h226').replace(/=s\d+/, '=s226') : /i\.ytimg\.com/.test(u) ? u.replace(/\/(hq|sd|maxres)default\.jpg/, '/mqdefault.jpg') : u);
 
+// Playlists écoutées dernièrement sur ce téléphone (notées par le lecteur)
+const RECENT_KEY = 'boombox.recentPlaylists';
+export function recentPlaylists() {
+  try {
+    return JSON.parse(localStorage.getItem(RECENT_KEY) || '[]');
+  } catch {
+    return [];
+  }
+}
+export function notePlaylistPlayed(id) {
+  if (!id) return;
+  const list = [id, ...recentPlaylists().filter((x) => x !== id)].slice(0, 5);
+  try {
+    localStorage.setItem(RECENT_KEY, JSON.stringify(list));
+  } catch {}
+}
+
 export const offline = {
   ready: false,
   media: null,
@@ -110,6 +127,11 @@ export const offline = {
     if (setting('offlineSmart', true)) this.smart.forEach((t) => ids.set(t.id, t));
     const offPl = setting('offlinePlaylists', []);
     for (const p of state.library.playlists) if (offPl.includes(p.id)) p.tracks.forEach((t) => ids.set(t.id, t));
+    // Playlists écoutées dernièrement (les 5 dernières) : téléchargées entières dès que c'est possible (PC joignable),
+    // pour qu'elles se lisent en entier loin du PC. Avant, seuls les sons déjà écoutés étaient sur le téléphone et
+    // l'aléatoire tournait en rond sur eux (YouTube refuse souvent le téléchargement direct sur iPhone)
+    const recent = recentPlaylists();
+    for (const p of state.library.playlists) if (recent.includes(p.id)) p.tracks.forEach((t) => ids.set(t.id, t));
     // Likes téléchargés automatiquement (par défaut) : écoute possible PC éteint, dans la limite d'espace
     if (setting('offlineLiked', true)) state.library.liked.forEach((t) => ids.set(t.id, t));
     // Sons téléchargés un par un (menu du son → Télécharger sur le téléphone)

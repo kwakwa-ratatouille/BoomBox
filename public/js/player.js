@@ -721,6 +721,9 @@ export const player = {
     // Un son déjà dans la liste n’est jamais « découverte » (copie venue d’une ancienne file d’attente)
     this.list = tracks.map((t) => (t?.discovery ? { ...t, discovery: false } : t));
     this.context = context;
+    this._unplayableNoted = false;
+    // Téléphone : cette playlist sera téléchargée entière dès que le PC est joignable (voir offline.js)
+    if (isNative && context?.type === 'playlist' && context.id) import('./offline.js').then((m) => (m.notePlaylistPlayed(context.id), m.offline.sync())).catch(() => {});
     this._played = new Set(); // nouvelle écoute de la playlist : tout redevient jouable
     this.order = this.list.map((_, i) => i);
     if (this.shuffle) {
@@ -1481,6 +1484,23 @@ export const player = {
     }
     // Invité qui écoute la Jam : on ne part pas sur sa propre playlist, la Jam continue chez l'hôte
     if (this._followsJam()) return toast(`« ${t.title} » ne peut pas être lu sur cet appareil (${code}).`);
+    // Téléphone sans PC joignable : au lieu d'essayer chaque son (plusieurs secondes, souvent refusé par YouTube) puis de
+    // s'arrêter après 3 échecs, on va directement au prochain son déjà sur le téléphone
+    if (isNative && !this._followsJam()) {
+      const m = (await localApi().catch(() => null))?.media;
+      if (m && !m.getRelay?.()) {
+        const k = this.order.findIndex((i, n) => n > this.pos && this.list[i] && m.isDownloaded?.(playId(this.list[i].id)));
+        if (k > 0) {
+          if (!this._unplayableNoted) {
+            this._unplayableNoted = true;
+            const ready = this.list.filter((x) => x && m.isDownloaded?.(playId(x.id))).length;
+            toast(`Sans ton PC allumé, seuls les sons déjà sur le téléphone se lisent (${ready} sur ${this.list.length}). Cette playlist se téléchargera en entier dès que ton PC sera joignable.`, { timeout: 9000 });
+          }
+          this.pos = k - 1;
+          return void setTimeout(() => this.next(), 300);
+        }
+      }
+    }
     // Plusieurs échecs d'affilée : le problème vient de la source (serveur arrêté, plus d'Internet), pas des titres.
     // On s'arrête au lieu de sauter toute la playlist.
     this._failStreak = (this._failStreak || 0) + 1;
@@ -1491,7 +1511,14 @@ export const player = {
       toast(down ? 'Lecture arrêtée : le serveur Boombox du PC ne répond pas. Relance Boombox puis appuie sur lecture.' : 'Lecture arrêtée : plusieurs titres d’affilée n’ont pas pu être lus (connexion ?).', { timeout: 8000 });
       return;
     }
-    toast(`« ${t.title} » ne peut pas être lu (${code}). Titre suivant…`);
+    // Téléphone sans PC joignable : YouTube refuse souvent le téléchargement direct, seuls les sons déjà sur le
+    // téléphone passent. On le dit une fois clairement (avant : on sautait les sons et l'aléatoire tournait en rond)
+    const localApiMod = isNative ? await localApi().catch(() => null) : null;
+    if (isNative && localApiMod && !localApiMod.media.getRelay?.() && !this._unplayableNoted) {
+      this._unplayableNoted = true;
+      const ready = this.list.filter((x) => x && localApiMod.media.isDownloaded?.(playId(x.id))).length;
+      toast(`Sans ton PC allumé, seuls les sons déjà sur le téléphone se lisent (${ready} sur ${this.list.length}). Cette playlist se téléchargera en entier dès que ton PC sera joignable.`, { timeout: 9000 });
+    } else toast(`« ${t.title} » ne peut pas être lu (${code}). Titre suivant…`);
     // Appli : tous les essais ratés du téléchargement (PC, chaque client YouTube, SoundCloud) pour trouver la cause
     const trail = isNative ? await localApi().then((l) => l.media.failTrail?.(playId(t.id)) || '').catch(() => '') : '';
     import('./errors.js').then((m) => m.reportError(`Lecture impossible : ${code}`, `player:${this.engine?.name || '?'}`, `${t.id} · ${t.title}${trail ? `\n${trail}` : ''}`)).catch(() => {});
