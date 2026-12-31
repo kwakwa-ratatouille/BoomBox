@@ -475,7 +475,7 @@ app.post('/api/match', (req, res) => {
 });
 // Pré-téléchargement des titres likés (lecture instantanée, moins de requêtes à YouTube)
 app.get('/api/predownload', (req, res) => res.json(predownloadStatus()));
-app.post('/api/predownload', (req, res) => res.json(predownload((Array.isArray(req.body.ids) ? req.body.ids : []).map(String).slice(0, 3000))));
+app.post('/api/predownload', (req, res) => res.json(predownload((Array.isArray(req.body.ids) ? req.body.ids : []).slice(0, 3000))));
 // Lancement automatique avec Windows (Paramètres)
 app.get('/api/autostart', (req, res) => res.json(autostartStatus()));
 app.post('/api/autostart', async (req, res) => {
@@ -524,4 +524,6 @@ server.listen(PORT, '0.0.0.0', () => {
   relay.startTunnel(PORT, lanUrls);
   relay.announce().catch(() => {});
   startAutoUpdate();
+  // Musiques du PC lues dès le départ : les sons des playlists déjà présents sont reconnus sans téléchargement
+  setTimeout(() => local.scan().catch(() => {}), 3000);
 });

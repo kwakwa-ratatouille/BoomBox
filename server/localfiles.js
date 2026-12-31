@@ -89,6 +89,7 @@ export async function scan(force = false) {
     }
     for (const id of [...byId.keys()]) if (!keep.has(id)) byId.delete(id);
     scannedAt = Date.now();
+    index = null; // étiquettes lues : titres et artistes exacts pour ownCopy
     return [...byId.values()].map((x) => x.track).sort((a, b) => b.addedAt - a.addedAt);
   })().finally(() => (scanning = null));
   return scanning;
@@ -100,6 +101,7 @@ export function setFolders(list) {
   conf.folders = [...new Set((list || []).map((f) => String(f).trim()).filter(Boolean))].slice(0, 10);
   save();
   byId.clear();
+  index = null;
   return scan(true);
 }
 
@@ -130,6 +132,7 @@ export function setDownloadRoot(dir) {
   if (d) fs.mkdirSync(d, { recursive: true });
   conf.downloadDir = d && !samePath(d, DEFAULT_DOWNLOADS) ? path.resolve(d) : undefined;
   save();
+  index = null;
   return downloadRoot();
 }
 
@@ -142,13 +145,97 @@ export async function downloadTracks(tracks, sub, getFile) {
   for (const t of tracks) {
     if (isLocalId(t.id)) continue; // déjà sur le PC
     try {
-      const src = await getFile(t.id);
+      // Déjà quelque part sur le PC : copié, pas retéléchargé
+      rememberMeta(t.id, { title: t.title, artist: (t.artists || []).map((a) => a.name).join(', '), duration: t.duration || 0 });
+      const src = (await ownCopy(t.id).catch(() => null)) || (await getFile(t.id));
       const name = `${clean((t.artists || []).map((a) => a.name).join(', '))} - ${clean(t.title)}${path.extname(src) || '.m4a'}`;
-      fs.copyFileSync(src, path.join(dir, name));
+      const dest = path.join(dir, name);
+      if (!samePath(src, dest)) fs.copyFileSync(src, dest);
+      links[t.id] = dest;
       ok++;
     } catch {
       failed.push(t.title);
     }
   }
+  if (ok) {
+    saveLinks();
+    index = null;
+  }
   return { dir, ok, failed };
+}
+
+// ---------- Son d'une playlist déjà présent sur le PC ----------
+// Avant de télécharger un son, on regarde s'il est dans les dossiers lus ou dans les téléchargements :
+// 1. fichier téléchargé par Boombox (identifiant connu) ; 2. même titre, même artiste et même durée.
+const LINKS = path.join(ROOT, 'data', 'downloads.json'); // id → fichier, ou false : ne plus utiliser de fichier du PC
+let links = {};
+try {
+  links = JSON.parse(fs.readFileSync(LINKS, 'utf8'));
+} catch {}
+const saveLinks = () => {
+  fs.mkdirSync(path.dirname(LINKS), { recursive: true });
+  fs.writeFileSync(LINKS, JSON.stringify(links));
+};
+const metas = new Map(); // id → { title, artist, duration } envoyés par le lecteur
+const bad = new Set(); // fichiers illisibles : plus essayés jusqu'au redémarrage
+const flat = (s) => String(s || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^\p{L}\p{N}]+/gu, '');
+// « (feat. X) » et « (Official Audio) » ignorés ; « (Remix) », « (Live) »… gardés : ce n'est pas le même son
+const titleKey = (s) => flat(String(s || '')
+  .replace(/[([]\s*(feat|ft|featuring|with|avec)\b[^)\]]*[)\]]/gi, ' ')
+  .replace(/[([]\s*(official|officiel|lyrics?|paroles|audio|clip|music video|m\/?v)\b[^)\]]*[)\]]/gi, ' ')
+  .replace(/\s(feat|ft)\.?\s.*$/i, ' '));
+const artistKeys = (s) => String(s || '').split(/\s*[,;/&]\s*|\s+(?:feat|ft|x)\.?\s+/i).map(flat).filter(Boolean);
+const sameArtist = (a, b) => a.some((x) => b.some((y) => x === y || (Math.min(x.length, y.length) >= 4 && (x.includes(y) || y.includes(x)))));
+
+let index = null; // titre → fichiers
+let indexedAt = 0;
+function fileIndex() {
+  if (index && Date.now() - indexedAt < 5 * 60e3) return index;
+  const files = [];
+  for (const f of new Set([downloadRoot(), ...conf.folders])) if (fs.existsSync(f)) walk(f, files);
+  index = new Map();
+  for (const file of new Set(files)) {
+    const t = byId.get(idOf(file))?.track;
+    const g = t ? { title: t.title, artist: t.artists.map((a) => a.name).join(', ') } : fromName(file);
+    const k = titleKey(g.title);
+    if (!k) continue;
+    if (!index.has(k)) index.set(k, []);
+    index.get(k).push({ file, artists: artistKeys(g.artist), duration: t?.duration || 0 });
+  }
+  indexedAt = Date.now();
+  if (Date.now() - scannedAt > 10 * 60e3) scan().catch(() => {}); // étiquettes des nouveaux fichiers, en arrière-plan
+  return index;
+}
+
+export function rememberMeta(id, meta) {
+  if (!meta?.title) return;
+  metas.delete(id);
+  metas.set(id, meta);
+  if (metas.size > 5000) metas.delete(metas.keys().next().value);
+}
+// Chemin du fichier du PC à lire pour ce son, ou null. ok(file) : formats acceptés par l'appareil qui écoute
+export async function ownCopy(id, ok = () => true) {
+  const usable = (f) => !!f && !bad.has(f) && !/\.wma$/i.test(f) && ok(f) && fs.existsSync(f);
+  if (links[id] === false) return null;
+  if (usable(links[id])) return links[id];
+  const m = metas.get(id);
+  if (!m) return null;
+  const artists = artistKeys(m.artist);
+  for (const c of fileIndex().get(titleKey(m.title)) || []) {
+    if (!usable(c.file) || !sameArtist(artists, c.artists)) continue;
+    if (!c.duration) c.duration = Math.round((await parseFile(c.file, { duration: true }).catch(() => null))?.format?.duration || 0);
+    if (m.duration && c.duration && Math.abs(m.duration - c.duration) > 4) continue; // version longue, live, clip…
+    return c.file;
+  }
+  return null;
+}
+// Fichier abîmé (nouvel essai du lecteur) : ignoré jusqu'au redémarrage
+export async function skipCopy(id) {
+  const f = await ownCopy(id);
+  if (f) bad.add(f);
+}
+// « Retélécharger ce son » : la version en ligne est voulue, le fichier du PC n'est plus utilisé pour ce son
+export function unlinkCopy(id) {
+  links[id] = false;
+  saveLinks();
 }

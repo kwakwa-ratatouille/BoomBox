@@ -153,7 +153,7 @@ export function fmtAgo(ts) {
 }
 
 // « 2 titres likés », « 3 nouvelles sorties » : chaque mot prend le pluriel
-export const plural = (n, word) => `${n.toLocaleString('fr-FR')} ${n > 1 ? word.split(' ').map((w) => (/[sx]$/.test(w) ? w : w + 's')).join(' ') : word}`;
+export const plural = (n, word) => `${n.toLocaleString('fr-FR')} ${n > 1 ? word.split(' ').map((w) => (/[sx]$/.test(w) ? w : w + (/eau$/.test(w) ? 'x' : 's'))).join(' ') : word}`;
 
 export function artistLinks(t) {
   const list = t?.artists?.length ? t.artists : [{ name: 'Artiste inconnu' }];

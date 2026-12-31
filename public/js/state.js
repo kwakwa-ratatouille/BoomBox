@@ -442,6 +442,50 @@ export async function createPlaylist(name, tracks = [], description = '', extra 
   return { id: ref.id, ...p };
 }
 
+// ---------- Import sans doublon ----------
+// Même playlist en ligne, quelle que soit la forme du lien (« ?si=… », « /intl-fr/ », lien YouTube Music…)
+export function sourceKey(url) {
+  const s = String(url || '');
+  const m = /(spotify|deezer)\.com\/.*?(playlist|album)\/(\w+)/i.exec(s);
+  if (m) return `${m[1].toLowerCase()}:${m[2].toLowerCase()}:${m[3]}`;
+  const y = /youtu.*[?&]list=([\w-]+)/i.exec(s);
+  return y ? `youtube:${y[1]}` : s.trim();
+}
+const songKey = (t) => `${String(t.title || '').toLowerCase().trim()}|${aKey(t.artists?.[0]?.name)}`;
+// Playlist déjà dans la bibliothèque : même lien d'origine, ou même nom avec au moins la moitié des titres en commun
+export function findImported({ url, name, tracks = [] }) {
+  const pls = state.library.playlists;
+  const k = url && sourceKey(url);
+  const same = k && pls.find((p) => (p.source?.url && sourceKey(p.source.url) === k) || (p.spotifyId && k === `spotify:playlist:${p.spotifyId}`));
+  if (same) return same;
+  const n = String(name || '').trim().toLowerCase();
+  if (!n || !tracks.length) return null;
+  const ids = new Set(tracks.map((t) => canonId(t.id)));
+  return pls.find((p) => {
+    if (p.name.trim().toLowerCase() !== n || !p.tracks.length) return false;
+    if (k && p.source?.url) return false; // deux liens différents : deux playlists
+    return p.tracks.filter((t) => ids.has(canonId(t.id))).length >= Math.min(ids.size, p.tracks.length) / 2;
+  }) || null;
+}
+// Image choisie à la main (envoyée depuis l'appareil) : jamais remplacée par celle de la source
+export const newCover = (p, cover) => (cover && cover !== p.cover && !/^data:/.test(p.cover || '') ? { cover } : {});
+// Titres pas encore dans la playlist (même son sous un autre identifiant compris)
+const missingIn = (p, tracks) => {
+  const ids = new Set(p.tracks.map((t) => canonId(t.id)));
+  const songs = new Set(p.tracks.map(songKey));
+  return tracks.filter((t) => t?.id && !ids.has(canonId(t.id)) && !songs.has(songKey(t)));
+};
+// Import d'une playlist : créée la première fois, puis seulement mise à jour (nouveaux titres, image, lien)
+export async function importPlaylist(name, tracks, description = '', extra = {}) {
+  const cur = findImported({ url: extra.source?.url, name, tracks });
+  if (!cur) return { ...(await createPlaylist(name, tracks, description, extra)), updated: false, added: tracks.length };
+  const fresh = missingIn(cur, tracks);
+  const added = fresh.length ? await addToPlaylist(cur.id, fresh, { quiet: true }) : 0;
+  const patch = { ...newCover(cur, extra.cover), ...(extra.source?.url && !cur.source?.url ? { source: extra.source } : {}), ...(description && !cur.description ? { description: String(description).slice(0, 500) } : {}) };
+  if (Object.keys(patch).length) await updatePlaylist(cur.id, patch);
+  return { ...cur, ...patch, updated: true, added };
+}
+
 export async function addToPlaylist(playlistId, tracks, { quiet = false } = {}) {
   const pl = state.library.playlists.find((p) => p.id === playlistId);
   if (!pl) return;
@@ -1025,8 +1069,18 @@ export async function restoreLibrary(data) {
   for (const t of data.liked || []) if (t?.id) ops.push((b) => b.set(pref('liked', t.id), { ...cleanTrack(t), addedAt: t.addedAt || Date.now(), updatedAt: Date.now() }));
   for (const f of data.follows || []) if (f?.id) ops.push((b) => b.set(pref('follows', f.id), { id: f.id, name: f.name || '', thumb: f.thumb || null, followedAt: f.followedAt || Date.now(), known: f.known || null }));
   for (const p of data.playlists || []) {
+    // Déjà là : complétée (titres manquants, image et bannière si elle n'en a pas), pas recréée
+    const cur = findImported({ url: p.source?.url, name: p.name, tracks: p.tracks || [] });
+    if (cur) {
+      const patch = { ...(p.cover && !cur.cover ? { cover: p.cover } : {}), ...(p.banner && !cur.banner ? { banner: p.banner } : {}) };
+      if (Object.keys(patch).length) ops.push((b) => b.update(pref('playlists', cur.id), patch));
+      const start = Math.max(-1, ...raw.items.filter((i) => i.playlistId === cur.id).map((i) => i.pos)) + 1;
+      ops.push(...itemOps(cur.id, missingIn(cur, p.tracks || []), start));
+      continue;
+    }
     const ref = doc(pcol('playlists'));
-    ops.push((b) => b.set(ref, { name: p.name || 'Playlist', description: p.description || '', pinned: !!p.pinned, cover: p.cover || null, createdAt: p.createdAt || Date.now() }));
+    const keep = Object.fromEntries(['banner', 'anim', 'source', 'playCounts', 'topYear'].filter((k) => p[k] != null).map((k) => [k, p[k]]));
+    ops.push((b) => b.set(ref, { ...keep, name: p.name || 'Playlist', description: p.description || '', pinned: !!p.pinned, cover: p.cover || null, createdAt: p.createdAt || Date.now() }));
     (p.tracks || []).forEach((t, i) => t?.id && ops.push((b) => b.set(doc(pcol('items')), { ...cleanTrack(t), playlistId: ref.id, pos: i, addedAt: t.addedAt || Date.now(), updatedAt: Date.now() })));
   }
   for (const h of (data.history || []).slice(0, 3000)) if (h?.id) ops.push((b) => b.set(doc(pcol('history')), { ...cleanTrack(h), playedAt: h.playedAt || Date.now() }));

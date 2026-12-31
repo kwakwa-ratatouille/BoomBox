@@ -1,7 +1,7 @@
 // Pages annexes : import, Jam, paramètres, récap d'écoute, historique, paroles plein écran.
 import { pixelBackdrop, PARTY_PALETTE, PARTY_ACCENTS, isPixelDA, accentPalette, animationsOff, BACKDROP_STYLES } from './pixel-bg.js';
 import { DA, setDA, ACCENTS, html, raw, icon, plural, toast, fmtAgo, artistLinks, dominantColor, confirmBox, esc, modal, contextMenu } from './ui.js';
-import { state, api, ls, getShare, createPlaylist, likeMany, addReport, saveSettings, setting, updateProfile, getHistory, getStats, exportLibrary, restoreLibrary } from './state.js';
+import { state, api, ls, getShare, importPlaylist, findImported, likeMany, addReport, saveSettings, setting, updateProfile, getHistory, getStats, exportLibrary, restoreLibrary } from './state.js';
 import { cloud } from './cloud.js';
 import * as Events from './events.js';
 import { player, ctl } from './player.js';
@@ -99,6 +99,7 @@ export async function importPage(el, _p, ctx) {
       if (job.status === 'done') break;
     }
     if (!ctx.alive()) return;
+    const already = findImported({ url: job.url, name: job.name, tracks: job.tracks });
     status.innerHTML = String(html`
       <div class="row-flex" style="align-items:flex-end;gap:20px;margin-bottom:16px;flex-wrap:nowrap">
         ${job.cover ? html`<div class="cover" style="width:160px;height:160px;box-shadow:0 8px 24px rgba(0,0,0,.5)"><img src="${job.cover}" alt="" referrerpolicy="no-referrer"></div>` : ''}
@@ -108,16 +109,17 @@ export async function importPage(el, _p, ctx) {
       </div>
       <p class="muted">${plural(job.tracks.length, 'titre')} trouvé${job.tracks.length > 1 ? 's' : ''}${job.unmatched.length ? `, ${job.unmatched.length} introuvable${job.unmatched.length > 1 ? 's' : ''}` : ''}, dans l'ordre d'origine${job.hasDates ? ', avec les dates d’ajout' : ''}.</p>
       ${job.note ? html`<p class="muted">ℹ️ ${job.note} ${!state.status.spotifyApi && job.source === 'Spotify' ? html`<a class="link" href="#/settings" style="color:var(--accent)">Ajouter une clé Spotify</a>` : ''}</p>` : ''}
-      <div class="row-flex" style="margin:16px 0"><input class="input" id="imp-name" value="${job.name}" style="max-width:320px"><button class="btn primary" id="imp-save">Créer la playlist</button><button class="btn ghost" id="imp-like">Ajouter aux Titres likés</button></div>
+      <div class="row-flex" style="margin:16px 0"><input class="input" id="imp-name" value="${job.name}" style="max-width:320px"><button class="btn primary" id="imp-save">${already ? 'Mettre à jour la playlist' : 'Créer la playlist'}</button><button class="btn ghost" id="imp-like">Ajouter aux Titres likés</button></div>
       ${job.unmatched.length ? html`<details style="margin-bottom:16px"><summary class="muted" style="cursor:pointer">Titres non trouvés</summary><ul class="muted">${job.unmatched.map((u) => html`<li>${u}</li>`)}</ul></details>` : ''}
       ${trackList(job.tracks, { context: { type: 'import', name: job.name }, added: job.hasDates })}`);
     el.querySelector('#imp-save').onclick = async (e) => {
       e.currentTarget.disabled = true;
-      const p = await createPlaylist(el.querySelector('#imp-name').value || job.name, job.tracks, job.description, {
+      const p = await importPlaylist(el.querySelector('#imp-name').value || job.name, job.tracks, job.description, {
         cover: job.cover,
         source: { platform: job.source, url: job.url, owner: job.owner },
       });
       importReport(job, p.id, p.name);
+      if (p.updated) toast(p.added ? `« ${p.name} » mise à jour : ${p.added} nouveau${p.added > 1 ? 'x' : ''} titre${p.added > 1 ? 's' : ''}` : `« ${p.name} » est déjà à jour`);
       location.hash = `#/playlist/${p.id}`;
     };
     el.querySelector('#imp-like').onclick = async (e) => {
@@ -144,7 +146,7 @@ async function importShare(box, code) {
     <div style="margin-top:16px">${trackList(s.tracks, { context: { type: 'share', name: s.name }, added: true })}</div>`);
   box.querySelector('#sh-save').onclick = async (e) => {
     e.currentTarget.disabled = true;
-    const p = await createPlaylist(s.name, s.tracks, s.description, { cover: s.cover, source: { platform: 'Boombox', url: null, owner: s.owner } });
+    const p = await importPlaylist(s.name, s.tracks, s.description, { cover: s.cover, source: { platform: 'Boombox', url: null, owner: s.owner } });
     location.hash = `#/playlist/${p.id}`;
   };
 }
@@ -198,9 +200,9 @@ async function batchImport(box, files, ctx) {
           importReport(job, null, 'Titres likés');
           r.state = `✓ ${plural(n, 'titre')} ajouté${n > 1 ? 's' : ''} aux Titres likés`;
         } else {
-          const np = await createPlaylist(r.title, job.tracks, '', { source: { platform: 'Fichier', url: null, owner: null } });
+          const np = await importPlaylist(r.title, job.tracks, '', { source: { platform: 'Fichier', url: null, owner: null } });
           importReport(job, np.id, np.name);
-          r.state = `✓ ${plural(job.tracks.length, 'titre')}${job.unmatched.length ? ` (${job.unmatched.length} introuvable${job.unmatched.length > 1 ? 's' : ''})` : ''}`;
+          r.state = `✓ ${np.updated ? `Mise à jour, ${np.added} nouveau${np.added > 1 ? 'x' : ''} titre${np.added > 1 ? 's' : ''}` : plural(job.tracks.length, 'titre')}${job.unmatched.length ? ` (${job.unmatched.length} introuvable${job.unmatched.length > 1 ? 's' : ''})` : ''}`;
         }
       } catch (e) {
         r.state = '✗ ' + e.message;
@@ -629,7 +631,7 @@ export async function settings(el) {
     show();
     el.querySelector('#s-predownload').onchange = async (e) => {
       await saveSettings({ predownload: e.target.checked });
-      if (e.target.checked) await api('/api/predownload', { method: 'POST', body: { ids: state.library.liked.map((t) => t.id) } }).catch(() => {});
+      if (e.target.checked) await api('/api/predownload', { method: 'POST', body: { ids: state.library.liked.map((t) => ({ id: t.id, t: t.title, a: (t.artists || []).map((x) => x.name).join(', '), d: Math.round(t.duration || 0) })) } }).catch(() => {});
       else await api('/api/predownload', { method: 'POST', body: { ids: [] } }).catch(() => {});
       toast(e.target.checked ? 'Pré-téléchargement des likes activé' : 'Pré-téléchargement arrêté');
       show();

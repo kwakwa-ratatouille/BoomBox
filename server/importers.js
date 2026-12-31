@@ -371,7 +371,7 @@ export async function syncPlaylist({ url, seen = null, have = [] }, cfg) {
     if (t) added.push({ ...t, addedAt: it.addedAt || Date.now(), addedBy: it.addedBy || null });
     else unmatched.push(`${it.artist ? it.artist + ' - ' : ''}${it.title}`);
   }
-  return { name: src.name, keys, added, unmatched, sourceCount: items.length, alreadyThere: items.length - fresh.length, skipped: Math.max(0, fresh.length - 600) };
+  return { name: src.name, cover: src.cover || null, keys, added, unmatched, sourceCount: items.length, alreadyThere: items.length - fresh.length, skipped: Math.max(0, fresh.length - 600) };
 }
 
 // Correspondance en masse (données Spotify) : titres { title, artist } ou artistes { name }.

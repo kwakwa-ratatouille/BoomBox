@@ -1,5 +1,16 @@
 [
   {
+    "version": "2026.1231.2302",
+    "title": "Sons déjà sur le PC lus directement, imports sans doublon",
+    "items": [
+      "Sur PC, un son de playlist déjà téléchargé ou présent dans « Mes fichiers » est lu depuis ton disque, sans être retéléchargé. Boombox compare le titre, l’artiste et la durée.",
+      "Le dossier des téléchargements est pris en compte tout seul, plus besoin de l’ajouter dans « Mes fichiers ».",
+      "Réimporter une playlist ou un profil Spotify met à jour les playlists déjà là au lieu de les créer en double.",
+      "L’image de la playlist d’origine est reprise et suit ses changements. Une image que tu as choisie toi-même n’est jamais remplacée."
+    ],
+    "date": "2026-12-31"
+  },
+  {
     "version": "2026.1203.1326",
     "title": "Wrap : story finale variée + vidéo Insta",
     "items": [

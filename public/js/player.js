@@ -18,6 +18,8 @@ import { playId, canonId } from './twins.js';
 // Activé tout seul après des blocages répétés, ou forcé dans les Paramètres (Qualité du son).
 let lowQuality = false;
 const wantLow = () => lowQuality || setting('audioQuality', 'auto') === 'low' || !!navigator.connection?.saveData || /(^|-)2g$|^3g$/.test(navigator.connection?.effectiveType || '');
+// Titre, artiste et durée envoyés au PC : pour lire le fichier déjà téléchargé s'il existe
+const aboutTrack = (t) => t?.title && `t=${encodeURIComponent(t.title)}&a=${encodeURIComponent(artistNames(t))}&d=${Math.round(t.duration || 0)}`;
 async function audioSrc(id, fresh = false, stream = false) {
   const low = setting('audioQuality', 'auto') !== 'high' && wantLow();
   const meta = player.track?.id === id ? player.track : player._nextTrack?.()?.id === id ? player._nextTrack() : null;
@@ -31,7 +33,7 @@ async function audioSrc(id, fresh = false, stream = false) {
   }
   id = src;
   // Titre et artiste : pour trouver le même son ailleurs si YouTube refuse la connexion
-  const about = meta?.title && `t=${encodeURIComponent(meta.title)}&a=${encodeURIComponent(artistNames(meta))}&d=${Math.round(meta.duration || 0)}`;
+  const about = aboutTrack(meta);
   const q = [fresh && `fresh=${Date.now()}`, low && 'q=low', about].filter(Boolean).join('&');
   return `/api/stream/${id}${q ? `?${q}` : ''}`;
 }
@@ -577,7 +579,7 @@ export const player = {
           // Téléphone : préparés 4 s après le début (avant : 20 s, un son passé vite tombait sur un suivant pas prêt).
           // PC : les 3 suivants (passer plusieurs sons d'affilée ne fait plus attendre à chaque fois)
           if (isNative) setTimeout(() => this.track?.id && this._prefetchPhone(), 4000);
-          else for (const t of this.upcoming(3)) if (t?.id && !t.local) fetch(`/api/prefetch/${playId(t.id)}`, { method: 'POST' }).catch(() => {});
+          else for (const t of this.upcoming(3)) if (t?.id && !t.local) fetch(`/api/prefetch/${playId(t.id)}?${aboutTrack(t) || ''}`, { method: 'POST' }).catch(() => {});
         }
         this.paused = false;
         this.buffering = false;

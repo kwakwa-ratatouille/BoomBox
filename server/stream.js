@@ -1,4 +1,5 @@
-import { isLocalId, localPath } from './localfiles.js';
+import { isLocalId, localPath, ownCopy, rememberMeta, skipCopy, unlinkCopy } from './localfiles.js';
+import { isLocal } from './relay.js';
 import { isScId, scUrl, setScBin, scResolve, scFind } from './soundcloud.js';
 import { alternatives, search, videoMeta } from './yt.js';
 // Lecture audio directe via yt-dlp (optionnel). Permet la lecture écran éteint sur téléphone
@@ -92,10 +93,16 @@ async function soundcloudCopy(id, meta = {}) {
   console.log(`[lecture] ${id} refusé par YouTube (anti-robot) : version SoundCloud ${found.id}`);
   return file;
 }
+// Fichier déjà sur le PC (« Mes fichiers », téléchargements), lu à la place d'un nouveau téléchargement.
+// Téléphone relié au PC : seulement les formats qu'il sait lire.
+const ownFor = (req, id) => ownCopy(id, isLocal(req) ? undefined : (f) => /\.(m4a|mp3)$/i.test(f)).catch(() => null);
+const sendOwn = (res, file) => res.sendFile(file, { dotfiles: 'allow' });
+const metaOf = (q) => ({ title: q.t && String(q.t), artist: q.a && String(q.a), duration: Number(q.d) || 0 });
 // « Retélécharger ce son » : le fichier gardé est oublié, la prochaine écoute le reprend chez YouTube
 export function forget(id) {
   if (!/^[\w-]{1,64}$/.test(id)) return false;
   fs.rmSync(path.join(AUDIO_DIR, `${id}.m4a`), { force: true });
+  unlinkCopy(id);
   return true;
 }
 // Son SoundCloud illisible (réservé aux abonnés Go+, retiré…) : le même son sur YouTube Music
@@ -194,6 +201,10 @@ function pruneAudioCache() {
 export async function audioFileHandler(req, res) {
   const { id } = req.params;
   if (isLocalId(id)) return localPath(id) ? res.sendFile(localPath(id)) : res.status(404).end();
+  if (/^[\w-]{11}$/.test(id) && !fs.existsSync(path.join(AUDIO_DIR, `${id}.m4a`))) {
+    const own = await ownFor(req, id);
+    if (own) return sendOwn(res, own);
+  }
   // Son SoundCloud : téléchargé une fois (quelques secondes) puis lu depuis le disque
   if (isScId(id) && ytDlpPath) {
     try {
@@ -215,7 +226,10 @@ export async function audioFileHandler(req, res) {
 export function prefetchHandler(req, res) {
   const { id } = req.params;
   // Le titre suivant est aussi téléchargé en entier en arrière-plan : il démarrera instantanément depuis le disque
-  if (ytDlpPath && /^[\w-]{11}$/.test(id)) resolveUrl(id).then(() => download(id)).catch(() => {});
+  if (/^[\w-]{11}$/.test(id)) {
+    rememberMeta(id, metaOf(req.query));
+    ownCopy(id).catch(() => null).then((own) => !own && ytDlpPath && resolveUrl(id).then(() => download(id))).catch(() => {});
+  }
   res.status(204).end();
 }
 
@@ -224,8 +238,9 @@ export async function streamHandler(req, res) {
   lastStream = Date.now();
   // Fichier de « Mes fichiers » (musique déjà sur le PC) : lu directement
   if (isLocalId(id)) return localPath(id) ? res.sendFile(localPath(id)) : res.status(404).end();
-  if (!ytDlpPath) return res.status(501).json({ error: 'yt-dlp non installé' });
   if (!/^[\w-]{11}$/.test(id)) return res.status(400).end();
+  const meta = metaOf(req.query);
+  rememberMeta(id, meta);
   // Déjà téléchargé (analyse automix, écoute précédente) : lecture immédiate depuis le disque
   const local = path.join(AUDIO_DIR, `${id}.m4a`);
   // Nouvel essai après une erreur de lecture : la copie du disque est peut-être abîmée, on la supprime
@@ -234,13 +249,19 @@ export async function streamHandler(req, res) {
     fs.utimes(local, new Date(), new Date(), () => {}); // « récemment utilisé » pour le nettoyage du cache
     return res.sendFile(local, { headers: { 'content-type': 'audio/mp4' } });
   }
+  // Déjà sur le PC (téléchargé par Boombox, ou musique perso) : lu tel quel, rien à télécharger
+  if (req.query.fresh) await skipCopy(id).catch(() => {});
+  else {
+    const own = await ownFor(req, id);
+    if (own) return sendOwn(res, own);
+  }
+  if (!ytDlpPath) return res.status(501).json({ error: 'yt-dlp non installé' });
   // Nouvel essai demandé par le lecteur après une coupure : on repart d'un lien YouTube neuf
   if (req.query.fresh) urlCache.delete(id);
   const low = req.query.q === 'low';
   if (low && req.query.fresh) urlCache.delete(`${id}|low`);
   // Dernier recours : téléchargement complet par yt-dlp puis lecture depuis le disque
   const fromDisk = async () => res.sendFile(await download(id), { headers: { 'content-type': 'audio/mp4' } });
-  const meta = { title: req.query.t, artist: req.query.a, duration: Number(req.query.d) || 0 };
   try {
     let url, upstream;
     const headers = {};
@@ -301,7 +322,7 @@ export async function clipHandler(req, res) {
   const dur = Math.min(40, Math.max(1, Number(req.query.dur) || 10));
   if (!/^[\w-]{11}$/.test(id)) return res.status(400).end();
   const local = path.join(AUDIO_DIR, `${id}.m4a`);
-  let input = fs.existsSync(local) ? local : null;
+  let input = fs.existsSync(local) ? local : await ownCopy(id).catch(() => null);
   if (!input) {
     try {
       input = await resolveUrl(id);
@@ -316,7 +337,10 @@ export async function clipHandler(req, res) {
   req.on('close', () => ff.kill('SIGKILL'));
 }
 
-export function predownload(ids) {
+// list : identifiants, ou { id, t, a, d } (titre, artiste, durée) pour reconnaître les sons déjà sur le PC
+export function predownload(list) {
+  for (const x of list) if (x?.id) rememberMeta(String(x.id), metaOf(x));
+  const ids = list.map((x) => String(x?.id || x));
   const have = new Set(fs.existsSync(AUDIO_DIR) ? fs.readdirSync(AUDIO_DIR).map((f) => f.replace(/\.m4a$/, '')) : []);
   pre.queue = ids.filter((id) => /^[\w-]{11}$/.test(id) && !have.has(id));
   pre.total = ids.length;
@@ -335,6 +359,10 @@ async function runPre() {
     if (cacheSize() > CACHE_MAX * 0.9) break;
     const id = pre.queue.shift();
     try {
+      if (await ownCopy(id).catch(() => null)) {
+        pre.done++;
+        continue;
+      }
       await download(id);
       pre.done++;
     } catch {

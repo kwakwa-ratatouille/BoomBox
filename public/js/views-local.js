@@ -72,7 +72,7 @@ export async function downloadToPc(tracks, name = '') {
   if (!list.length) return;
   toast(`Téléchargement de ${plural(list.length, 'son')}…`, { timeout: 4000 });
   try {
-    const r = await api('/api/download', { method: 'POST', body: { name, tracks: list.map((t) => ({ id: t.id, title: t.title, artists: t.artists })) } });
+    const r = await api('/api/download', { method: 'POST', body: { name, tracks: list.map((t) => ({ id: t.id, title: t.title, artists: t.artists, duration: t.duration })) } });
     toast(`${plural(r.ok, 'son')} téléchargé${r.ok > 1 ? 's' : ''}${r.failed.length ? ` (${r.failed.length} en échec)` : ''}`, { action: 'Ouvrir le dossier', timeout: 8000, onAction: () => api('/api/download/open', { method: 'POST', body: { name } }) });
   } catch (e) {
     toast(e.message);

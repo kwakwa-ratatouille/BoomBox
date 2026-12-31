@@ -1720,7 +1720,7 @@ async function boot() {
   setupSidebar();
   refreshPublicProfile();
   // PC : les titres likés sont pré-téléchargés en arrière-plan (lecture instantanée, moins de requêtes à YouTube)
-  if (!isNative && setting('predownload', true)) setTimeout(() => api('/api/predownload', { method: 'POST', body: { ids: state.library.liked.map((t) => t.id) } }).catch(() => {}), 60e3);
+  if (!isNative && setting('predownload', true)) setTimeout(() => api('/api/predownload', { method: 'POST', body: { ids: state.library.liked.map((t) => ({ id: t.id, t: t.title, a: (t.artists || []).map((x) => x.name).join(', '), d: Math.round(t.duration || 0) })) } }).catch(() => {}), 60e3);
   // Jamais avant le chargement de la bibliothèque : une liste encore vide ne doit pas être prise pour la vraie
   libraryReady.then(() => import('./spotify-sync.js')).then((m) => m.startSpotifySync()).catch(() => {}); // likes et playlists aussi sur Spotify (si connecté)
   libraryReady.then(() => startPlaylistSync()); // playlists importées liées à leur source (Spotify…) : nouveaux titres ajoutés tout seuls

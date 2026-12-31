@@ -3,7 +3,7 @@
 // 30 minutes (tant que l'appli est ouverte) et ajoute les nouveaux titres, avec leur date d'ajout d'origine.
 // Seuls les ajouts sont repris : un titre retiré côté Boombox ne revient pas, et rien n'est supprimé.
 // La playlist d'origine doit être publique (ou accessible par lien) : Boombox n'a pas accès à ton compte.
-import { state, api, addToPlaylist, updatePlaylist, addReport } from './state.js';
+import { state, api, addToPlaylist, updatePlaylist, addReport, newCover } from './state.js';
 import { toast, plural, promptText } from './ui.js';
 
 const EVERY = 30 * 60e3;
@@ -26,7 +26,7 @@ export async function syncPlaylistNow(p, { quiet = false } = {}) {
     missing: (r.unmatched || []).map((m) => `${m} — introuvable sur YouTube`),
     skipped: r.skipped || 0,
   }).catch(() => {});
-  await updatePlaylist(p.id, { syncSeen: r.keys || [], syncedAt: Date.now(), syncSourceCount: (r.keys || []).length, syncAdded: fresh.length, syncMissing: r.unmatched || [] });
+  await updatePlaylist(p.id, { ...newCover(p, r.cover), syncSeen: r.keys || [], syncedAt: Date.now(), syncSourceCount: (r.keys || []).length, syncAdded: fresh.length, syncMissing: r.unmatched || [] });
   const src = p.source.platform || 'la playlist d’origine';
   if (fresh.length) toast(`« ${p.name} » : ${plural(fresh.length, 'nouveau titre')} ajouté${fresh.length > 1 ? 's' : ''} depuis ${src}${missing ? ` (${missing} introuvable${missing > 1 ? 's' : ''} sur YouTube)` : ''}`, { timeout: 6000 });
   else if (!quiet) toast(`« ${p.name} » est à jour avec ${src} (${(r.keys || []).length} titres là-bas)${missing ? ` · ${missing} introuvable${missing > 1 ? 's' : ''} sur YouTube` : ''}`, { timeout: 6000 });
