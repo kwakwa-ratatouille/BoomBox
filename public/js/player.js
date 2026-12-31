@@ -1466,7 +1466,7 @@ export const player = {
     if (this.engine.name === 'audio' && this._retryTried !== t.id) {
       this._retryTried = t.id;
       // Appli : fichier du cache refusé par le lecteur (format illisible, fichier abîmé) → supprimé, il sera retéléchargé
-      if (isNative && /^lecteur/.test(code)) await (await localApi()).media.deleteAudio(t.id).catch(() => {});
+      if (isNative && /^lecteur/.test(code)) await (await localApi()).media.dropBroken(playId(t.id)).catch(() => {});
       const at = this.engine.time() || 0;
       this.buffering = true;
       emit('player:state');

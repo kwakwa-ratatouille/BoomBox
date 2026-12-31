@@ -64,6 +64,8 @@ export const offline = {
 
   refreshSet() {
     this.downloaded = new Set(Object.keys(this.media.audioIndex));
+    // Même son gardé sous un autre identifiant : compté comme téléchargé
+    for (const id of this._want?.keys() || []) if (this.media.isDownloaded(id)) this.downloaded.add(id);
     window.__bbOffline = this.downloaded;
     window.__bbOfflineKept = (id) => this.isTrackKept(id);
   },
@@ -152,7 +154,8 @@ export const offline = {
     const want = this.wanted();
     this._want = want;
     for (const t of want.values()) this.media.rememberMeta?.(t);
-    for (const id of Object.keys(this.media.audioIndex)) if (!want.has(id) && this.media.audioIndex[id].keep) this.media.unkeep(id);
+    const used = new Set([...want.keys()].map((id) => this.media.ownId?.(id) || id));
+    for (const id of Object.keys(this.media.audioIndex)) if (!used.has(id) && this.media.audioIndex[id].keep) this.media.unkeep(id);
     this.queue = [...want.keys()].filter((id) => !this.media.isDownloaded(id));
     this.pump();
     this.backfillCovers();

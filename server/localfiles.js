@@ -8,6 +8,7 @@ import os from 'node:os';
 import crypto from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { parseFile } from 'music-metadata';
+import { flat, titleKey } from './samesong.js';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const CONF = path.join(ROOT, 'data', 'local.json');
@@ -178,12 +179,6 @@ const saveLinks = () => {
 };
 const metas = new Map(); // id → { title, artist, duration } envoyés par le lecteur
 const bad = new Set(); // fichiers illisibles : plus essayés jusqu'au redémarrage
-const flat = (s) => String(s || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^\p{L}\p{N}]+/gu, '');
-// « (feat. X) » et « (Official Audio) » ignorés ; « (Remix) », « (Live) »… gardés : ce n'est pas le même son
-const titleKey = (s) => flat(String(s || '')
-  .replace(/[([]\s*(feat|ft|featuring|with|avec)\b[^)\]]*[)\]]/gi, ' ')
-  .replace(/[([]\s*(official|officiel|lyrics?|paroles|audio|clip|music video|m\/?v)\b[^)\]]*[)\]]/gi, ' ')
-  .replace(/\s(feat|ft)\.?\s.*$/i, ' '));
 const artistKeys = (s) => String(s || '').split(/\s*[,;/&]\s*|\s+(?:feat|ft|x)\.?\s+/i).map(flat).filter(Boolean);
 const sameArtist = (a, b) => a.some((x) => b.some((y) => x === y || (Math.min(x.length, y.length) >= 4 && (x.includes(y) || y.includes(x)))));
 
@@ -229,6 +224,8 @@ export async function ownCopy(id, ok = () => true) {
   }
   return null;
 }
+// Apple Lossless dans un .m4a : illisible sur Android
+export const isAlac = async (f) => /alac/i.test((await parseFile(f).catch(() => null))?.format?.codec || '');
 // Fichier abîmé (nouvel essai du lecteur) : ignoré jusqu'au redémarrage
 export async function skipCopy(id) {
   const f = await ownCopy(id);

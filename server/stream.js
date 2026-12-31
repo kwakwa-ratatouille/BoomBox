@@ -1,4 +1,4 @@
-import { isLocalId, localPath, ownCopy, rememberMeta, skipCopy, unlinkCopy } from './localfiles.js';
+import { isLocalId, localPath, ownCopy, isAlac, rememberMeta, skipCopy, unlinkCopy } from './localfiles.js';
 import { isLocal } from './relay.js';
 import { isScId, scUrl, setScBin, scResolve, scFind } from './soundcloud.js';
 import { alternatives, search, videoMeta } from './yt.js';
@@ -202,8 +202,10 @@ export async function audioFileHandler(req, res) {
   const { id } = req.params;
   if (isLocalId(id)) return localPath(id) ? res.sendFile(localPath(id)) : res.status(404).end();
   if (/^[\w-]{11}$/.test(id) && !fs.existsSync(path.join(AUDIO_DIR, `${id}.m4a`))) {
-    const own = await ownFor(req, id);
-    if (own) return sendOwn(res, own);
+    rememberMeta(id, metaOf(req.query));
+    // Le téléphone enregistre ce fichier en .m4a : seulement ce format
+    const own = isLocal(req) ? await ownFor(req, id) : await ownCopy(id, (f) => /\.m4a$/i.test(f)).catch(() => null);
+    if (own && (isLocal(req) || !(await isAlac(own)))) return sendOwn(res, own);
   }
   // Son SoundCloud : téléchargé une fois (quelques secondes) puis lu depuis le disque
   if (isScId(id) && ytDlpPath) {

@@ -1,5 +1,15 @@
 [
   {
+    "version": "2026.1231.2351",
+    "title": "Téléphone : plus de sons retéléchargés pour rien",
+    "items": [
+      "Un son déjà sur le téléphone est réutilisé dans toutes tes playlists, même si une autre playlist contient une autre fiche du même morceau.",
+      "Si le téléphone oublie la liste des sons téléchargés alors que les fichiers sont encore là, Boombox les retrouve au démarrage.",
+      "Quand le téléphone passe par ton PC, le PC lui envoie le fichier qu’il a déjà au lieu de le télécharger."
+    ],
+    "date": "2026-12-31"
+  },
+  {
     "version": "2026.1231.2302",
     "title": "Sons déjà sur le PC lus directement, imports sans doublon",
     "items": [

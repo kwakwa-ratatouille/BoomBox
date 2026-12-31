@@ -13,6 +13,7 @@ import { startImport, getJob, spotifyApiToken, startMatch, syncPlaylist } from '
 import { concertsFor, searchSpotifyUsers, spotifyUserProfile } from '../server/spotify-stats.js';
 import { Innertube, Platform } from 'youtubei.js';
 import { poTokens } from './potoken.js';
+import { flat, titleKey } from '../server/samesong.js';
 
 // Déchiffrement des liens YouTube (repli si le client « iOS » ne suffit pas)
 Platform.shim.eval = async (data, env) => {
@@ -61,6 +62,12 @@ const relayUrl = (p) => `${relay}${p}${relayK ? `?k=${encodeURIComponent(relayK)
 export const getRelay = () => relay;
 // Adresse complète vers le PC (avec la clé du tunnel si besoin), null sans PC joignable
 export const relayHref = (p) => (relay ? `${relay}${p}${relayK ? `${p.includes('?') ? '&' : '?'}k=${encodeURIComponent(relayK)}` : ''}` : null);
+
+// Titre, artiste, durée : le PC lit son propre fichier s'il a déjà ce son
+const aboutSong = (id) => {
+  const m = trackMeta.get(id);
+  return m ? `t=${encodeURIComponent(m.title)}&a=${encodeURIComponent(m.artist)}&d=${Math.round(m.duration)}` : '';
+};
 
 const urlCache = new Map();
 // Chaque « client » YouTube donne des liens qui ne se téléchargent qu'en se présentant comme ce client
@@ -334,15 +341,50 @@ export const audioIndex = JSON.parse(localStorage.getItem(INDEX_KEY) || '{}');
 const saveIndex = () => localStorage.setItem(INDEX_KEY, JSON.stringify(audioIndex));
 const downloads = new Map();
 
+// Index et fichiers remis d'accord au démarrage. Le téléphone peut vider la mémoire de la WebView sans toucher aux
+// fichiers : tout était alors retéléchargé alors que les sons étaient encore là.
+async function reconcile() {
+  const t0 = Date.now();
+  const { files } = await Filesystem.readdir({ path: 'audio', directory: Directory.Data });
+  const have = new Map(files.map((f) => (typeof f === 'string' ? { name: f } : f)).filter((f) => /^[\w-]+\.m4a$/.test(f.name)).map((f) => [f.name.slice(0, -4), f]));
+  let changed = false;
+  for (const [id, x] of Object.entries(audioIndex)) if (!have.has(id) && x.at < t0) (delete audioIndex[id], (changed = true));
+  const lost = [...have].filter(([id, f]) => !audioIndex[id] && !downloads.has(id) && f.size > 50000);
+  // Index perdu : beaucoup de fichiers inconnus. Un ou deux seulement : téléchargements coupés en route, à refaire
+  if (lost.length >= 5 && lost.length > Object.keys(audioIndex).length) {
+    for (const [id, f] of lost) audioIndex[id] = { size: f.size, at: f.mtime || t0, used: f.mtime || t0, keep: true };
+    changed = true;
+  }
+  if (changed) saveIndex();
+}
+const indexReady = Promise.race([Promise.resolve().then(reconcile).catch(() => {}), new Promise((r) => setTimeout(r, 2500))]);
+
+// Fichier à lire pour ce son : le sien, ou celui du même son gardé sous un autre identifiant (autre playlist, réédition…) :
+// même titre, même artiste, même durée. YouTube et SoundCloud ne sont pas mélangés (choix de version de l'utilisateur).
+const songIds = new Map(); // titre + artiste → identifiants
+const songKeyOf = (m) => `${titleKey(m.title)}|${flat(m.artist)}`;
+function sameSongs(id) {
+  const m = trackMeta.get(id);
+  if (!m?.duration || !m.artist) return [];
+  return [...(songIds.get(songKeyOf(m)) || [])].filter((x) => x !== id && audioIndex[x] && /^sc_/.test(x) === /^sc_/.test(id) && Math.abs((trackMeta.get(x)?.duration || 0) - m.duration) <= 3 && !isBadAlt(id, x));
+}
+export const ownId = (id) => (audioIndex[id] ? id : sameSongs(id)[0] || null);
 export function isDownloaded(id) {
-  return !!audioIndex[id];
+  return !!ownId(id);
 }
 
 // Télécharge le titre sur le téléphone (une seule fois) ; keep = téléchargé volontairement (hors ligne)
 // Infos des sons (titre, artiste, durée) : servent au repli sur SoundCloud quand YouTube refuse
 const trackMeta = new Map();
 export function rememberMeta(t) {
-  if (t?.id && t.title) trackMeta.set(t.id, { title: t.title, artist: (t.artists || [])[0]?.name || '', duration: t.duration || 0 });
+  if (!t?.id || !t.title) return;
+  const m = { title: t.title, artist: (t.artists || [])[0]?.name || '', duration: t.duration || 0 };
+  const old = trackMeta.get(t.id);
+  if (old && songKeyOf(old) !== songKeyOf(m)) songIds.get(songKeyOf(old))?.delete(t.id);
+  trackMeta.set(t.id, m);
+  const k = songKeyOf(m);
+  if (!songIds.has(k)) songIds.set(k, new Set());
+  songIds.get(k).add(t.id);
 }
 const normTxt = (x) => String(x || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/\(.*?\)|\[.*?\]|feat\.?.*$|ft\..*$/g, '').replace(/[^a-z0-9]+/g, ' ').trim();
 // Versions remplaçantes à éviter : remix, accéléré, live, reprise… (sauf si le son d'origine en est une), et
@@ -394,6 +436,7 @@ export function dropDownload(id) {
 }
 
 export function downloadAudio(id, { keep = false } = {}) {
+  id = ownId(id) || id;
   if (audioIndex[id]) {
     audioIndex[id].used = Date.now();
     if (keep) audioIndex[id].keep = true;
@@ -404,6 +447,8 @@ export function downloadAudio(id, { keep = false } = {}) {
   if (keep) keepWanted.add(id);
   if (downloads.has(id)) return downloads.get(id);
   const p = (async () => {
+    await indexReady;
+    if (audioIndex[id]) return audioIndex[id];
     const path = `audio/${id}.m4a`;
     await Filesystem.mkdir({ path: 'audio', directory: Directory.Data, recursive: true }).catch(() => {});
     let stat = null;
@@ -439,7 +484,7 @@ export function downloadAudio(id, { keep = false } = {}) {
       return st;
     };
     // 1. Par le PC (même Wi-Fi)
-    if (relay) stat = await fetchTo(path, relayUrl(`/api/audio-file/${id}`)).catch((e) => fail(e));
+    if (relay) stat = await fetchTo(path, relayHref(`/api/audio-file/${id}?${aboutSong(id)}`)).catch((e) => fail(e));
     // 2. SoundCloud (sans PC) : le mini-serveur donne le lien, le téléphone télécharge directement chez SoundCloud
     // Son SoundCloud : d'abord le même son sur YouTube Music (version officielle, meilleure qualité), SoundCloud ensuite
     if (!stat && /^sc_/.test(id) && trackMeta.has(id)) {
@@ -497,10 +542,12 @@ export function downloadAudio(id, { keep = false } = {}) {
 // fichier se télécharge en arrière-plan (la prochaine écoute sera locale). Un lien YouTube direct ne peut pas
 // être lu tel quel par le lecteur (il exige l'en-tête du client) : sans PC, on attend le fichier local.
 export async function localAudioSrc(id, { stream = false, low = false } = {}) {
+  await indexReady;
+  id = ownId(id) || id;
   if (!audioIndex[id] && !net.connected) throw new Error('Hors ligne : titre non téléchargé');
   if (stream && !audioIndex[id] && relay) {
     downloadAudio(id).catch(() => {});
-    return relayUrl(`/api/stream/${id}${low ? '?q=low' : ''}`);
+    return relayHref(`/api/stream/${id}?${low ? 'q=low&' : ''}${aboutSong(id)}`);
   }
   await downloadAudio(id);
   const { uri } = await Filesystem.getUri({ path: `audio/${id}.m4a`, directory: Directory.Data });
@@ -515,10 +562,11 @@ export async function localAudioSrc(id, { stream = false, low = false } = {}) {
 }
 const blobSrc = new Map();
 // Copie en mémoire d’un son téléchargé, si elle est prête (sinon null)
-export const memSrc = (id) => blobSrc.get(id) || null;
+export const memSrc = (id) => blobSrc.get(ownId(id) || id) || null;
 const warming = new Map();
 // Met un son téléchargé en mémoire à l'avance (iPhone). On garde les 4 derniers pour ne pas remplir la mémoire.
 export function warmAudio(id, fileSrc) {
+  id = ownId(id) || id;
   if (!Capacitor.isNativePlatform() || !audioIndex[id] || blobSrc.has(id) || warming.has(id)) return warming.get(id) || Promise.resolve();
   const p = (async () => {
     if (!fileSrc) fileSrc = Capacitor.convertFileSrc((await Filesystem.getUri({ path: `audio/${id}.m4a`, directory: Directory.Data })).uri);
@@ -537,6 +585,13 @@ export function warmAudio(id, fileSrc) {
 // « Retélécharger ce son » (son abîmé ou mauvaise version) : le fichier est supprimé, et l'autre version utilisée
 // à la place de l'originale (clip, copie SoundCloud…) ne sera plus reprise pour ce son
 export async function redownload(id) {
+  // Fichier d'un autre identifiant utilisé pour ce son : écarté, sinon c'est lui qui reviendrait
+  const same = sameSongs(id);
+  if (same.length) {
+    const b = badAlts();
+    b[id] = [...new Set([...(b[id] || []), ...same])];
+    localStorage.setItem('boombox.badAlt', JSON.stringify(b));
+  }
   const x = audioIndex[id];
   if (x?.from) {
     const b = badAlts();
@@ -548,6 +603,8 @@ export async function redownload(id) {
   return { keep, wasAlt: !!x?.from };
 }
 
+// Fichier refusé par le lecteur : supprimé, même s'il est rangé sous un autre identifiant
+export const dropBroken = (id) => deleteAudio(ownId(id) || id);
 export async function deleteAudio(id) {
   if (!audioIndex[id]) return;
   await Filesystem.deleteFile({ path: `audio/${id}.m4a`, directory: Directory.Data }).catch(() => {});
@@ -719,4 +776,4 @@ export async function audioFolder() {
   return decodeURIComponent(String(uri).replace(/^file:\/\//, ''));
 }
 
-export const media = { dropDownload, relayHref, audioFolder, redownload, rememberMeta, failTrail, localAudioSrc, warmAudio, memSrc, audioBuffer, imageBlobUrl, downloadAudio, deleteAudio, deleteAll, unkeep, isDownloaded, storageUsed, pruneCache, audioIndex, net, setRelay, getRelay, diagnose };
+export const media = { dropBroken, ownId, dropDownload, relayHref, audioFolder, redownload, rememberMeta, failTrail, localAudioSrc, warmAudio, memSrc, audioBuffer, imageBlobUrl, downloadAudio, deleteAudio, deleteAll, unkeep, isDownloaded, storageUsed, pruneCache, audioIndex, net, setRelay, getRelay, diagnose };
