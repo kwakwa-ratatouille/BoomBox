@@ -1,5 +1,5 @@
 // Composants réutilisables : pochettes, listes de titres, cartes, menus contextuels des titres.
-import { html, raw, esc, icon, fmtTime, fmtAgo, artistNames, contextMenu, toast, promptText, isMobile, plural, modal } from './ui.js';
+import { html, raw, esc, icon, fmtTime, fmtAgo, artistNames, artistLinks, contextMenu, toast, promptText, isMobile, plural, modal } from './ui.js';
 import { state, api, bus, isLiked, toggleLike, likeMany, unlikeMany, createPlaylist, addToPlaylist, removeFromPlaylist, movePlaylistItem, toggleBan, setting, toggleFollow, isFollowing, replaceInPlaylist } from './state.js';
 import { player, ctl, startAt } from './player.js';
 import { sync } from './sync.js';
@@ -351,6 +351,8 @@ function hideSoon() {
   addEventListener('hashchange', () => rail?.classList.remove('show'));
 }
 
+// Téléphone et tablette : le nom de l'artiste n'est pas un lien (on l'ouvrait en voulant lancer le son)
+const TOUCH = matchMedia('(pointer: coarse)').matches || isMobile();
 function trackRow(t, i, listId, o) {
   const playing = player.track?.id === t.id;
   const playIcon = raw(String(icon('play', 16)).replace('class="ic"', 'class="ic play-i"'));
@@ -361,7 +363,7 @@ function trackRow(t, i, listId, o) {
       ${o.coverArt ? cover(t, '', 96) : ''}
       <div class="t-text">
         <span class="t-title">${dl ? html`<span class="dl-dot" title="Téléchargé">${icon('import', 12)}</span>` : ''}${t.title}</span>
-        <span class="t-artists">${o.plays && (t.playsSpotify || t.plays) ? html`<span class="t-plays-m">${t.playsSpotify ? t.playsSpotify.toLocaleString('fr-FR') : t.plays} lectures • </span>` : ''}${t.video ? html`<span class="tag">CLIP</span>` : ''}${o.counts?.[t.id] ? html`<span class="t-count">${o.counts[t.id]} écoute${o.counts[t.id] > 1 ? 's' : ''}</span> • ` : ''}${artistNames(t) || 'Artiste inconnu'}</span>
+        <span class="t-artists">${o.plays && (t.playsSpotify || t.plays) ? html`<span class="t-plays-m">${t.playsSpotify ? t.playsSpotify.toLocaleString('fr-FR') : t.plays} lectures • </span>` : ''}${t.video ? html`<span class="tag">CLIP</span>` : ''}${o.counts?.[t.id] ? html`<span class="t-count">${o.counts[t.id]} écoute${o.counts[t.id] > 1 ? 's' : ''}</span> • ` : ''}${TOUCH ? artistNames(t) || 'Artiste inconnu' : artistLinks(t)}</span>
       </div>
     </div>
     ${o.plays ? html`<span class="t-album t-plays" title="${t.playsSpotify ? 'Écoutes sur Spotify' : t.plays ? 'Lectures sur YouTube Music (arrondi)' : ''}">${t.playsSpotify ? t.playsSpotify.toLocaleString('fr-FR') : t.plays || ''}</span>` : o.album ? html`<span class="t-album">${t.album?.id ? html`<a class="link" href="#/album/${t.album.id}">${t.album.name}</a>` : t.album?.name || ''}</span>` : ''}

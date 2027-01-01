@@ -1,6 +1,7 @@
 // Point d'entrée : profils, routeur, barre latérale, barre de lecture, panneau de droite, lecteur mobile.
 import { pixelBackdrop, PARTY_ACCENTS, accentPalette } from './pixel-bg.js';
-import { ACCENTS, html, raw, esc, icon, fmtTime, artistLinks, toast, promptText, contextMenu, debounce, isMobile, dominantColor, modal, plural, confirmBox, closeMenu } from './ui.js';
+import { NEUTRAL } from './cover-color.js';
+import { ACCENTS, html, raw, esc, icon, fmtTime, artistLinks, toast, promptText, contextMenu, debounce, isMobile, dominantColor, coverColor, modal, plural, confirmBox, closeMenu } from './ui.js';
 import { privateMode, removeFromPlaylist, movePlaylist, moveRoot, rootEntries, movePlaylistToFolder, refreshPublicProfile, setting, saveSettings, state, api, on, emit, ls, setProfile, isLiked, toggleLike, createPlaylist, addToPlaylist, listProfiles, createProfile, deleteProfile, subscribeLibrary } from './state.js';
 import { cloud, parseInvite, getDoc } from './cloud.js';
 import { GOOGLE_LOGO } from './account.js';
@@ -729,7 +730,8 @@ function updatePlayerTrack() {
     pb.title.innerHTML = t ? String(html`${t.discovery ? html`<span class="disc-star" title="Ajouté par l’aléatoire découverte">✦</span>` : ''}${t.title}`) : '';
     pb.title.href = t?.album?.id ? `#/album/${t.album.id}` : '#/lyrics';
     pb.artist.innerHTML = t ? String(artistLinks(t)) : '';
-    if (t?.thumb) dominantColor(t.thumb).then((c) => c && document.documentElement.style.setProperty('--mini', c));
+    // Barre d'écoute de la couleur de la pochette ; sans couleur lisible, gris (jamais celle du son d'avant)
+    if (t) coverColor(t.thumb).then((c) => t.id === lastTrackId && document.documentElement.style.setProperty('--mini', c || NEUTRAL));
   }
   const liked = !!(t && isLiked(t.id));
   if (pb.like.dataset.on !== String(liked)) {
@@ -1152,8 +1154,9 @@ function renderFullPlayer() {
   fpSeek = slider($('#fp-seek'), { onCommit: (f) => ctl.seek(f * (sync.view().duration || 0)) });
   swipe(fp.querySelector('.fp-art'), { left: () => ctl.next(), right: () => ctl.prev() });
   // (la fermeture vers le bas est gérée par setupFullPlayerSwipe, qui suit le doigt et anime jusqu'en bas)
-  dominantColor(t.thumb).then((c) => {
-    if (!c) return;
+  coverColor(t.thumb).then((c) => {
+    if (sync.view().track?.id !== t.id) return;
+    c ||= NEUTRAL;
     fp.style.setProperty('--fp', c);
     fp.style.setProperty('--lyr', c);
     // Pochette sombre : paroles en clair (sinon texte noir sur fond presque noir, illisible)

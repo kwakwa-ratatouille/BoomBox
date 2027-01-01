@@ -1,3 +1,4 @@
+import { pickColor } from './cover-color.js';
 import { PIXEL } from './icons-pixel.js';
 // Petits utilitaires d'interface : échappement HTML, icônes, toasts, modales, menus contextuels.
 
@@ -370,19 +371,27 @@ function place(el, x, y, altX) {
 
 // Couleur dominante d'une image (pour les dégradés d'en-tête façon Spotify).
 const colorCache = new Map();
-export function dominantColor(url) {
+export const coverColor = (url) => dominantColor(url, true); // teinte franche façon Spotify (barre d'écoute, lecteur)
+export function dominantColor(url, vivid = false) {
   if (!url) return Promise.resolve(null);
-  if (colorCache.has(url)) return Promise.resolve(colorCache.get(url));
+  const key = vivid ? `v:${url}` : url;
+  if (colorCache.has(key)) return Promise.resolve(colorCache.get(key));
   return new Promise((resolve) => {
     const img = new Image();
     img.crossOrigin = 'anonymous';
     img.onload = () => {
       try {
         const c = document.createElement('canvas');
-        c.width = c.height = 16;
+        const px = vivid ? 48 : 16;
+        c.width = c.height = px;
         const ctx = c.getContext('2d');
-        ctx.drawImage(img, 0, 0, 16, 16);
-        const d = ctx.getImageData(0, 0, 16, 16).data;
+        ctx.drawImage(img, 0, 0, px, px);
+        const d = ctx.getImageData(0, 0, px, px).data;
+        if (vivid) {
+          const col = pickColor(d);
+          colorCache.set(key, col);
+          return resolve(col);
+        }
         let r = 0, g = 0, b = 0, n = 0;
         for (let i = 0; i < d.length; i += 4) {
           const max = Math.max(d[i], d[i + 1], d[i + 2]);
@@ -392,7 +401,7 @@ export function dominantColor(url) {
         }
         const k = 0.75;
         const col = `rgb(${Math.round((r / n) * k)}, ${Math.round((g / n) * k)}, ${Math.round((b / n) * k)})`;
-        colorCache.set(url, col);
+        colorCache.set(key, col);
         resolve(col);
       } catch {
         resolve(null);

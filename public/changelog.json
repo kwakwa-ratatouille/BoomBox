@@ -1,5 +1,14 @@
 [
   {
+    "version": "2027.0101.1428",
+    "title": "La barre d’écoute prend la couleur du son",
+    "items": [
+      "Sur téléphone, la barre d’écoute et le lecteur en grand prennent la couleur dominante de la pochette, comme sur Spotify.",
+      "Sur PC, le nom des artistes est de nouveau cliquable dans les listes. Sur téléphone, le toucher lance le son."
+    ],
+    "date": "2027-01-01"
+  },
+  {
     "version": "2027.0101.1412",
     "title": "Téléchargements visibles et partage depuis TikTok",
     "items": [

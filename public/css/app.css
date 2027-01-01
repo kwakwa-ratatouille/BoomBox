@@ -3126,3 +3126,5 @@ img[src*="logo-symbol"], img[src*="app-icon"] { image-rendering: pixelated; }
 .shr-more .btn { display: inline-flex; align-items: center; gap: 6px; min-height: 40px; }
 .shr-wait { display: flex; align-items: center; gap: 14px; min-height: 84px; }
 @media (min-width: 769px) { .shr-sheet { align-items: center; } }
+
+@media (max-width: 768px) { #playerbar { transition: background-color 0.4s ease; } #playerbar .pb-artist { color: rgba(255, 255, 255, 0.78); } }
