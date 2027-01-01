@@ -17,13 +17,14 @@ import { concertCard } from './views-concerts.js';
 import { openSyncPanel } from './views-reports.js';
 import { automix } from './automix.js';
 import { canUseLocal, downloadToPc } from './views-local.js';
+import { paintPlaylist } from './activity.js';
 import { spotifyUserCards } from './views-spotify.js';
 
 // Bouton « Télécharger » (appli mobile) : état + nombre de titres déjà sur le téléphone
 function dlButton(on, tracks) {
   if (!isNative) return '';
   const n = offline.count(tracks);
-  return html`<button class="act-btn dl-btn ${on ? 'on' : ''}" id="dl-toggle" title="${on ? 'Téléchargée' : 'Télécharger pour écouter hors ligne'}">${icon('import')}</button>${on ? html`<span class="muted dl-count">${n}/${tracks.length} sur le téléphone</span>` : ''}`;
+  return html`<button class="act-btn dl-btn ${on ? 'on' : ''}" id="dl-toggle" title="${on ? 'Téléchargée' : 'Télécharger pour écouter hors ligne'}">${icon('import')}</button>${on && n >= tracks.length ? html`<span class="muted dl-count">Sur le téléphone</span>` : ''}`;
 }
 
 // Squelette affiché pendant le chargement (plus agréable qu'un simple rond qui tourne)
@@ -936,6 +937,7 @@ export async function playlist(el, { id }, ctx) {
           <span class="spacer"></span>
           ${toolsHtml()}
         </div>
+        <div id="pl-state" data-id="${p.id}"></div>
         <button class="pill-add" id="pl-add" type="button">${icon('plus', 18)}Ajouter</button>
         <div id="list">${p.tracks.length ? '' : html`<div class="empty" style="padding:32px"><h2 style="font-size:22px">Ajoutons quelque chose à ta playlist</h2><p>Cherche des titres et utilise « ⋯ → Ajouter à une playlist », ou glisse-les sur la playlist à gauche.</p></div>`}</div>
         <section class="section" style="margin-top:40px"><div class="section-head"><div><h2>Recommandés</h2><div class="muted">Basés sur le contenu de cette playlist</div></div><button class="more" id="reco-refresh">Actualiser</button></div><div id="recos">${recos ? '' : loading}</div></section>
@@ -948,6 +950,7 @@ export async function playlist(el, { id }, ctx) {
     wireListActions(el, () => el._shown || ordered(), pctx);
     if (p.tracks.length) wireTools(el, `pl.${p.id}`, ordered, (tr, custom) => ((el._shown = tr), trackList(tr, { context: pctx, added: true, playlistId: p.id, reorder: custom, counts: p.playCounts, virtual: !p.mixed })), (list, tr) => p.mixed && drawTransitions(list, tr, p));
     el.addEventListener('tracks:more', () => p.mixed && drawTransitions(el.querySelector('#list'), el._shown || p.tracks, p));
+    paintPlaylist(el.querySelector('#pl-state'), p);
     el.querySelector('#pl-name').onclick = () => editPlaylist(p);
     el.querySelector('#pl-cover').onclick = () => editPlaylist(p);
     el.querySelector('#dl-toggle')?.addEventListener('click', async () => (await offline.togglePlaylist(p.id), render()));

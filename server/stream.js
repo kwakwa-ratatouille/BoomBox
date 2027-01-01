@@ -315,7 +315,7 @@ export async function streamHandler(req, res) {
 // Les likes (les plus récents d'abord) sont téléchargés en arrière-plan, un par un, quand le PC ne lit rien :
 // lecture instantanée ensuite, et beaucoup moins de requêtes à YouTube. On s'arrête avant de remplir le cache
 // (90 % de 4 Go) pour garder de la place aux écoutes du moment.
-const pre = { queue: [], done: 0, failed: 0, running: false };
+const pre = { queue: [], done: 0, failed: 0, running: false, current: null, own: new Set() };
 // Extrait de quelques secondes d'un son, découpé par ffmpeg : depuis le fichier du disque s'il existe, sinon
 // directement dans le flux YouTube (ffmpeg saute au bon endroit, sans télécharger tout le son). Sortie AAC (ADTS).
 export async function clipHandler(req, res) {
@@ -346,11 +346,14 @@ export function predownload(list) {
   const have = new Set(fs.existsSync(AUDIO_DIR) ? fs.readdirSync(AUDIO_DIR).map((f) => f.replace(/\.m4a$/, '')) : []);
   pre.queue = ids.filter((id) => /^[\w-]{11}$/.test(id) && !have.has(id));
   pre.total = ids.length;
+  pre.done = pre.failed = 0; // nouvelle liste : sinon les sons déjà faits étaient comptés deux fois
   pre.cached = ids.length - pre.queue.length;
   if (!pre.running && ytDlpPath) runPre();
   return predownloadStatus();
 }
-export const predownloadStatus = () => ({ queued: pre.queue.length, total: pre.total || 0, cached: (pre.cached || 0) + pre.done, failed: pre.failed, sizeMB: Math.round(cacheSize() / 1048576), maxMB: Math.round(CACHE_MAX / 1048576), running: pre.running });
+export const predownloadStatus = () => ({ queued: pre.queue.length, total: pre.total || 0, cached: (pre.cached || 0) + pre.done, failed: pre.failed, sizeMB: Math.round(cacheSize() / 1048576), maxMB: Math.round(CACHE_MAX / 1048576), running: pre.running, current: pre.current || null, waiting: pre.running && Date.now() - lastStream < 20e3 });
+// Sons déjà dans le cache du PC (avancement par playlist)
+export const cachedIds = () => (fs.existsSync(AUDIO_DIR) ? fs.readdirSync(AUDIO_DIR).filter((f) => /^[\w-]{11}\.m4a$/.test(f)).map((f) => f.slice(0, 11)) : []).concat([...pre.own]);
 async function runPre() {
   pre.running = true;
   while (pre.queue.length) {
@@ -363,13 +366,16 @@ async function runPre() {
     try {
       if (await ownCopy(id).catch(() => null)) {
         pre.done++;
+        pre.own.add(id); // déjà dans « Mes fichiers » ou les téléchargements
         continue;
       }
+      pre.current = id;
       await download(id);
       pre.done++;
     } catch {
       pre.failed++;
     }
+    pre.current = null;
     await new Promise((r) => setTimeout(r, 4000)); // doucement, pour ne pas se faire bloquer par YouTube
   }
   pre.running = false;

@@ -1,5 +1,5 @@
 // Composants réutilisables : pochettes, listes de titres, cartes, menus contextuels des titres.
-import { html, raw, esc, icon, fmtTime, fmtAgo, artistLinks, contextMenu, toast, promptText, isMobile, plural, modal } from './ui.js';
+import { html, raw, esc, icon, fmtTime, fmtAgo, artistNames, contextMenu, toast, promptText, isMobile, plural, modal } from './ui.js';
 import { state, api, bus, isLiked, toggleLike, likeMany, unlikeMany, createPlaylist, addToPlaylist, removeFromPlaylist, movePlaylistItem, toggleBan, setting, toggleFollow, isFollowing, replaceInPlaylist } from './state.js';
 import { player, ctl, startAt } from './player.js';
 import { sync } from './sync.js';
@@ -361,12 +361,13 @@ function trackRow(t, i, listId, o) {
       ${o.coverArt ? cover(t, '', 96) : ''}
       <div class="t-text">
         <span class="t-title">${dl ? html`<span class="dl-dot" title="Téléchargé">${icon('import', 12)}</span>` : ''}${t.title}</span>
-        <span class="t-artists">${o.plays && (t.playsSpotify || t.plays) ? html`<span class="t-plays-m">${t.playsSpotify ? t.playsSpotify.toLocaleString('fr-FR') : t.plays} lectures • </span>` : ''}${t.video ? html`<span class="tag">CLIP</span>` : ''}${o.counts?.[t.id] ? html`<span class="t-count">${o.counts[t.id]} écoute${o.counts[t.id] > 1 ? 's' : ''}</span> • ` : ''}${artistLinks(t)}</span>
+        <span class="t-artists">${o.plays && (t.playsSpotify || t.plays) ? html`<span class="t-plays-m">${t.playsSpotify ? t.playsSpotify.toLocaleString('fr-FR') : t.plays} lectures • </span>` : ''}${t.video ? html`<span class="tag">CLIP</span>` : ''}${o.counts?.[t.id] ? html`<span class="t-count">${o.counts[t.id]} écoute${o.counts[t.id] > 1 ? 's' : ''}</span> • ` : ''}${artistNames(t) || 'Artiste inconnu'}</span>
       </div>
     </div>
     ${o.plays ? html`<span class="t-album t-plays" title="${t.playsSpotify ? 'Écoutes sur Spotify' : t.plays ? 'Lectures sur YouTube Music (arrondi)' : ''}">${t.playsSpotify ? t.playsSpotify.toLocaleString('fr-FR') : t.plays || ''}</span>` : o.album ? html`<span class="t-album">${t.album?.id ? html`<a class="link" href="#/album/${t.album.id}">${t.album.name}</a>` : t.album?.name || ''}</span>` : ''}
     ${o.added ? html`<span class="t-date">${fmtAgo(t.addedAt)}</span>` : ''}
     <div class="t-end">
+      ${o.playlistId ? '' : html`<button class="t-add" data-act="add" aria-label="Ajouter à une playlist" title="Ajouter à une playlist">${icon('addCircle')}</button>`}
       <button class="t-like ${isLiked(t.id) ? 'on' : ''}" data-act="like" aria-label="Liker">${icon(isLiked(t.id) ? 'heartFill' : 'heart')}</button>
       <span class="t-dur">${t.duration ? fmtTime(t.duration) : ''}</span>
       <button class="t-more" data-act="more" aria-label="Plus d'options">${icon('more')}</button>
@@ -918,6 +919,10 @@ export function setupDelegation() {
     if (act && info) {
       e.stopPropagation();
       if (act.dataset.act === 'like') return toggleLike(info.track);
+      if (act.dataset.act === 'add') {
+        const r = act.getBoundingClientRect();
+        return openPlaylistPicker(info.track, { x: r.left, y: r.top });
+      }
       if (act.dataset.act === 'more') {
         const r = act.getBoundingClientRect();
         return trackMenu(info.track, r.left - 180, r.bottom, { playlistId: info.list.playlistId, index: info.i });
@@ -1217,7 +1222,7 @@ export function setupDelegation() {
 // Toutes les versions trouvées : titres YouTube Music (dont les feat. et remix), vidéos YouTube (clips, live…) et
 // SoundCloud. Dans une playlist, on remplace le son par celle choisie (ex. l'import a pris la version sans le feat.) ;
 // ailleurs, on écoute la version choisie. La recherche du haut se modifie pour chercher autre chose.
-export async function chooseVersion(track, { playlistId = null, index = null } = {}) {
+export async function chooseVersion(track, { playlistId = null, index = null, heading = null, intro = null, onPick = null } = {}) {
   const first = (track.artists || [])[0]?.name || '';
   const base = String(track.title || '').replace(/\s*[\(\[](?:official|clip|lyrics?|audio|video|visuali[sz]er|paroles)[^\)\]]*[\)\]]/gi, '').trim();
   let q = `${base} ${first}`.trim();
@@ -1244,9 +1249,9 @@ export async function chooseVersion(track, { playlistId = null, index = null } =
   const row = (t, i) => html`<button class="ver-row" data-i="${i}">${cover(t, '', 96)}<span class="ver-txt"><b class="ellipsis">${t.title}</b><span class="muted ellipsis">${(t.artists || []).map((a) => a.name).join(', ')}${t.duration ? ` · ${fmtTime(t.duration)}` : ''}</span></span><span class="ver-tag ${t._k}">${kind[t._k]}</span></button>`;
   let list = [];
   await modal({
-    title: playlistId ? 'Remplacer par une autre version' : 'Autres versions',
+    title: heading || (playlistId ? 'Remplacer par une autre version' : 'Autres versions'),
     wide: true,
-    body: String(html`<p class="muted" style="margin:0 0 10px">Version actuelle : <b>${track.title}</b> · ${(track.artists || []).map((a) => a.name).join(', ')}</p>
+    body: String(html`<p class="muted" style="margin:0 0 10px">${intro ? html`Introuvable à l’import, <b>${intro}</b>` : html`Version actuelle : <b>${track.title}</b> · ${(track.artists || []).map((a) => a.name).join(', ')}`}</p>
       <div class="search-box" style="max-width:none;margin-bottom:10px">${icon('search')}<input id="ver-q" value="${q}" autocomplete="off" placeholder="Titre, artiste, « feat », « live »…"></div>
       <div id="ver-list" class="ver-list"><p class="muted">Recherche des versions…</p></div>`),
     actions: [{ label: 'Fermer' }],
@@ -1272,7 +1277,13 @@ export async function chooseVersion(track, { playlistId = null, index = null } =
         if (!b) return;
         const { _k, ...t } = list[Number(b.dataset.i)];
         rememberTracks([t]);
-        if (playlistId) {
+        if (onPick) {
+          try {
+            await onPick(t);
+          } catch (err) {
+            return toast(err.message);
+          }
+        } else if (playlistId) {
           try {
             await replaceInPlaylist(playlistId, track, t);
             toast(`Remplacé par « ${t.title} »`);

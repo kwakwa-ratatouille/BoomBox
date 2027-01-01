@@ -120,3 +120,12 @@ Ouvre Boombox une première fois, puis dis « Dis Siri » (ou garde le bouton la
 - Lancer une party : « Lance une party sur Boombox ».
 
 Siri ne réagit pas ? Réglages → Siri → Applis → Boombox : active « Utiliser avec Siri ». Les raccourcis sont aussi dans l'app Raccourcis (onglet Boombox).
+
+## Bonus : ajouter un son depuis TikTok
+Le plus rapide sans réglage : dans TikTok, touche Partager puis « Copier le lien », et colle-le dans la recherche de Boombox.
+
+Pour avoir Boombox directement dans le menu Partager, crée un raccourci une fois :
+1. App Raccourcis, touche +, puis nomme-le « Ajouter à Boombox ».
+2. Dans ses détails (i), active « Afficher dans la feuille de partage ». En haut, choisis de recevoir les URL et le texte.
+3. Ajoute l'action « Encoder l'URL » sur l'entrée du raccourci.
+4. Ajoute l'action « Ouvrir les URL » avec `boombox://share?text=` suivi du texte encodé.

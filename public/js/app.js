@@ -23,6 +23,7 @@ const spotifyUserPage = lazyPage('./views-spotify.js', 'spotifyUserPage');
 const rankingPage = lazyPage('./views-ranking.js', 'rankingPage');
 const localPage = lazyPage('./views-local.js', 'localPage');
 const reportsPage = lazyPage('./views-reports.js', 'reportsPage');
+const activityPage = lazyPage('./activity.js', 'activityPage');
 const concerts = lazyPage('./views-concerts.js', 'concerts');
 const aiPage = lazyPage('./views-ai.js', 'aiPage');
 const statsPage = lazyPage('./views-stats.js', 'statsPage');
@@ -190,6 +191,7 @@ const routes = [
   [/^trash$/, V.trash, 'trash'],
   [/^concerts$/, concerts, 'concerts'],
   [/^reports$/, reportsPage, 'reports'],
+  [/^activity$/, activityPage, 'activity'],
   [/^lyrics$/, X.lyricsPage, 'lyrics'],
   [/^ai$/, aiPage, 'ai'],
   [/^profile$/, profilePage, 'profile'],
@@ -308,7 +310,10 @@ function setupSearch() {
   };
   const navigate = debounce(() => {
     const q = input.value.trim();
-    if (q) go(q);
+    if (!q) return;
+    // Lien TikTok, Spotify, YouTube… collé : le son s'ouvre tout de suite, prêt à être ajouté
+    if (/^https?:\/\//i.test(q)) return import('./share-in.js').then(({ soundLink, openShared }) => (soundLink(q) ? ((input.value = ''), box.classList.add('hidden'), openShared(soundLink(q))) : go(q)));
+    go(q);
   }, 450);
   const suggest = debounce(async () => {
     const q = input.value.trim();
@@ -556,6 +561,7 @@ function setupSidebar() {
       { label: 'Assistant IA', icon: 'sparkle', action: () => (location.hash = '#/ai') },
       // PC : déjà un bouton « Importer » à côté de la bibliothèque ; on le garde dans ce menu seulement sur téléphone
       { label: 'Mes fichiers (musiques du PC)', icon: 'folder', action: () => (location.hash = '#/local') },
+      { label: 'Téléchargements', icon: 'import', action: () => (location.hash = '#/activity') },
       isMobile() && { label: 'Importer une playlist', icon: 'import', action: () => (location.hash = '#/import') },
       { label: `Corbeille${state.library.trash?.length ? ` (${state.library.trash.length})` : ''}`, icon: 'trash', action: () => (location.hash = '#/trash') },
       { sep: true },
@@ -1719,8 +1725,9 @@ async function boot() {
   setupSearch();
   setupSidebar();
   refreshPublicProfile();
-  // PC : les titres likés sont pré-téléchargés en arrière-plan (lecture instantanée, moins de requêtes à YouTube)
-  if (!isNative && setting('predownload', true)) setTimeout(() => api('/api/predownload', { method: 'POST', body: { ids: state.library.liked.map((t) => ({ id: t.id, t: t.title, a: (t.artists || []).map((x) => x.name).join(', '), d: Math.round(t.duration || 0) })) } }).catch(() => {}), 60e3);
+  // Suivi des imports et des téléchargements (et, sur PC, préparation des likes et des playlists importées)
+  import('./activity.js').then((m) => m.startActivity());
+  import('./missing.js').then((m) => m.startHealing());
   // Jamais avant le chargement de la bibliothèque : une liste encore vide ne doit pas être prise pour la vraie
   libraryReady.then(() => import('./spotify-sync.js')).then((m) => m.startSpotifySync()).catch(() => {}); // likes et playlists aussi sur Spotify (si connecté)
   libraryReady.then(() => startPlaylistSync()); // playlists importées liées à leur source (Spotify…) : nouveaux titres ajoutés tout seuls
@@ -1748,6 +1755,8 @@ async function boot() {
       // Retour de la connexion Spotify
       if (/^boombox:\/\/spotify/.test(e.url)) return import('./spotify-sync.js').then((m) => m.handleSpotifyLink(e.url));
       // « Dis Siri, … » (Raccourcis) : lancer une playlist, un son, une party, pause / suivant…
+      // iPhone : raccourci « Ajouter à Boombox » de la feuille de partage (IPHONE.md)
+      if (/^boombox:\/\/share/i.test(e.url)) return import('./identify.js').then((m) => m.receiveShare(new URL(e.url).searchParams.get('text')));
       if (/^boombox:\/\/identify/i.test(e.url)) return import('./identify.js').then((m) => m.identifySong());
       if (/^boombox:\/\/(play|playlist|artist|jam|control)/i.test(e.url)) return import('./voice.js').then((m) => m.runVoiceLink(e.url));
       if (parseInvite(e.url) && (await confirmBox('Lier cet appareil ?', 'Cet appareil affichera la bibliothèque de ce lien.', 'Lier'))) {
@@ -2014,6 +2023,7 @@ async function handleLaunchLink() {
     if (l?.url && parseInvite(l.url)) history.replaceState(null, '', '#/join?' + l.url.split('?')[1]);
     if (l?.url && /^boombox:\/\/(play|playlist|artist|jam|control)/i.test(l.url)) pendingVoice = l.url;
     if (l?.url && /^boombox:\/\/identify/i.test(l.url)) setTimeout(() => import('./identify.js').then((m) => m.identifySong()), 1200);
+    if (l?.url && /^boombox:\/\/share/i.test(l.url)) setTimeout(() => import('./identify.js').then((m) => m.receiveShare(new URL(l.url).searchParams.get('text'))), 1200);
   } catch {}
 }
 

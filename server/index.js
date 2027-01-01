@@ -11,7 +11,7 @@ import * as yt from './yt.js';
 import { startImport, getJob, spotifyApiToken, startMatch, syncPlaylist } from './importers.js';
 import { concertsFor, spotifyLatest, norm, searchSpotifyUsers, spotifyUserProfile } from './spotify-stats.js';
 import { autostartStatus, setAutostart } from './autostart.js';
-import { streamBlocked, streamHandler, prefetchHandler, audioFileHandler, ytDlpPath, predownload, predownloadStatus, download, clipHandler, forget } from './stream.js';
+import { streamBlocked, streamHandler, prefetchHandler, audioFileHandler, ytDlpPath, predownload, predownloadStatus, cachedIds, download, clipHandler, forget } from './stream.js';
 import * as local from './localfiles.js';
 import { execFile } from 'node:child_process';
 import { askAi, pickModel, resolveAiResult } from './ai.js';
@@ -474,8 +474,8 @@ app.post('/api/match', (req, res) => {
   res.json(startMatch(items, req.body.kind === 'artist' ? 'artist' : 'track', { retry: !!req.body.retry }));
 });
 // Pré-téléchargement des titres likés (lecture instantanée, moins de requêtes à YouTube)
-app.get('/api/predownload', (req, res) => res.json(predownloadStatus()));
-app.post('/api/predownload', (req, res) => res.json(predownload((Array.isArray(req.body.ids) ? req.body.ids : []).slice(0, 3000))));
+app.get('/api/predownload', (req, res) => res.json({ ...predownloadStatus(), ...(req.query.ids ? { ids: cachedIds() } : {}) }));
+app.post('/api/predownload', (req, res) => res.json(predownload((Array.isArray(req.body.ids) ? req.body.ids : []).slice(0, 5000))));
 // Lancement automatique avec Windows (Paramètres)
 app.get('/api/autostart', (req, res) => res.json(autostartStatus()));
 app.post('/api/autostart', async (req, res) => {

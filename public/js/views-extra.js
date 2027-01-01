@@ -20,6 +20,7 @@ import { offline } from './offline.js';
 import { setProfilePin, removeProfilePin } from './pin.js';
 import { social } from './social.js';
 import { editProfile } from './views-profile.js';
+import { startTask, followImport, resetPredownload } from './activity.js';
 
 // ======================= IMPORT =======================
 export async function importPage(el, _p, ctx) {
@@ -28,7 +29,7 @@ export async function importPage(el, _p, ctx) {
     <p class="muted">Colle le lien d'une playlist publique. Chaque titre est retrouvé automatiquement sur YouTube Music.</p>
     <div class="src-logos"><span>Spotify</span><span>Deezer</span><span>YouTube / YouTube Music</span><span>Liste texte « Artiste - Titre »</span><span>CSV (Exportify, TuneMyMusic…)</span></div>
     <label class="field"><span>Lien ou liste de titres</span>
-      <textarea class="input" id="imp-input" rows="6" placeholder="https://open.spotify.com/playlist/…placeholder="https://open.spotify.com/playlist/…&#10;ou&#10;Daft Punk - One More Time&#10;Angèle - Balance ton quoi"#10;https://music.youtube.com/playlist?list=… (YouTube aussi)placeholder="https://open.spotify.com/playlist/…&#10;ou&#10;Daft Punk - One More Time&#10;Angèle - Balance ton quoi"#10;ouplaceholder="https://open.spotify.com/playlist/…&#10;ou&#10;Daft Punk - One More Time&#10;Angèle - Balance ton quoi"#10;Daft Punk - One More Time"></textarea></label>
+      <textarea class="input" id="imp-input" rows="6" placeholder="https://open.spotify.com/playlist/…&#10;ou https://music.youtube.com/playlist?list=…&#10;ou&#10;Daft Punk - One More Time&#10;Angèle - Balance ton quoi"></textarea></label>
     <div class="row-flex"><button class="btn primary" id="imp-go">Importer</button><label class="btn ghost" style="cursor:pointer">Charger des fichiers .csv / .txt / .zip<input type="file" accept=".txt,.csv,.zip" multiple id="imp-file" hidden></label></div>
     <p class="muted" style="font-size:13px">Tu peux sélectionner plusieurs fichiers d'un coup, ou le .zip « Export All » d'Exportify : une playlist est créée par fichier (le fichier « Liked Songs » va dans tes Titres likés).</p>
     <div id="imp-status" style="margin-top:28px"></div>
@@ -86,19 +87,25 @@ export async function importPage(el, _p, ctx) {
       status.innerHTML = String(html`<p style="color:var(--danger)">${e.message}</p>`);
       return;
     }
-    while (ctx.alive()) {
-      await new Promise((r) => setTimeout(r, 800));
-      job = await api(`/api/import/${job.id}`).catch(() => job);
-      if (job.status === 'error') {
-        status.innerHTML = String(html`<p style="color:var(--danger)">${job.error}</p>`);
-        return;
-      }
-      const pct = job.total ? Math.round((job.done / job.total) * 100) : 0;
-      status.innerHTML = String(html`<b>${job.name || 'Lecture de la playlist…'}</b> <span class="muted">${job.source}</span>
-        <div class="progress-bar"><div style="width:${pct}%"></div></div><span class="muted">${job.done} / ${job.total || '?'} titres analysés</span>`);
-      if (job.status === 'done') break;
+    await showJob(job, startTask(fileName || 'Import', `#/import?job=${job.id}`));
+  };
+  // Suit un import jusqu'au bout, même si on quitte la page (on y revient par « Téléchargements »), puis affiche l'aperçu
+  const showJob = async (job, task) => {
+    const status = el.querySelector('#imp-status');
+    try {
+      job = await followImport(job, task, (j) => {
+        if (!ctx.alive()) return;
+        const pct = j.total ? Math.round((j.done / j.total) * 100) : 0;
+        status.innerHTML = String(html`<b>${j.name || 'Lecture de la playlist…'}</b> <span class="muted">${j.source}</span>
+        <div class="progress-bar"><div style="width:${pct}%"></div></div><span class="muted">${j.done} / ${j.total || '?'} titres analysés. Tu peux quitter cette page, l’import continue.</span>`);
+      });
+    } catch (e) {
+      task.set({ state: 'err', text: e.message });
+      if (ctx.alive()) status.innerHTML = String(html`<p style="color:var(--danger)">${e.message}</p>`);
+      return;
     }
-    if (!ctx.alive()) return;
+    task.set({ state: 'ready', name: job.name || 'Import', text: 'Prêt, ouvre pour créer la playlist' });
+    if (!ctx.alive()) return toast(`« ${job.name} » est prête à être ajoutée`, { action: 'Ouvrir', timeout: 8000, onAction: () => (location.hash = `#/import?job=${job.id}`) });
     const already = findImported({ url: job.url, name: job.name, tracks: job.tracks });
     status.innerHTML = String(html`
       <div class="row-flex" style="align-items:flex-end;gap:20px;margin-bottom:16px;flex-wrap:nowrap">
@@ -117,7 +124,9 @@ export async function importPage(el, _p, ctx) {
       const p = await importPlaylist(el.querySelector('#imp-name').value || job.name, job.tracks, job.description, {
         cover: job.cover,
         source: { platform: job.source, url: job.url, owner: job.owner },
+        missing: job.unmatched,
       });
+      task.set({ state: 'ok', name: p.name, href: `#/playlist/${p.id}`, text: p.updated ? (p.added ? plural(p.added, 'nouveau titre') : 'Déjà à jour') : plural(job.tracks.length, 'titre') });
       importReport(job, p.id, p.name);
       if (p.updated) toast(p.added ? `« ${p.name} » mise à jour : ${p.added} nouveau${p.added > 1 ? 'x' : ''} titre${p.added > 1 ? 's' : ''}` : `« ${p.name} » est déjà à jour`);
       location.hash = `#/playlist/${p.id}`;
@@ -125,9 +134,15 @@ export async function importPage(el, _p, ctx) {
     el.querySelector('#imp-like').onclick = async (e) => {
       e.currentTarget.disabled = true;
       const n = await likeMany(job.tracks);
-      toast(` ajouté${n > 1 ? 's' : ''} aux Titres likés`, { action: 'Voir', onAction: () => (location.hash = '#/liked') });
+      toast(`${plural(n, 'titre')} ajouté${n > 1 ? 's' : ''} aux Titres likés`, { action: 'Voir', onAction: () => (location.hash = '#/liked') });
     };
   };
+  // Retour sur un import lancé plus tôt
+  if (_p?.job) {
+    const job = await api(`/api/import/${_p.job}`).catch(() => null);
+    if (job && ctx.alive()) return void showJob(job, startTask(job.name || 'Import', `#/import?job=${job.id}`, `#/import?job=${job.id}`));
+    if (ctx.alive()) el.querySelector('#imp-status').innerHTML = '<p class="muted">Cet import n’est plus disponible, relance-le.</p>';
+  }
   // Lien reçu (profil Spotify → playlist) : import lancé tout de suite
   if (_p?.url) {
     el.querySelector("#imp-input").value = _p.url;
@@ -174,44 +189,43 @@ async function batchImport(box, files, ctx) {
     } else if (/\.(csv|txt)$/i.test(f.name)) list.push({ name: f.name, read: () => readText(f) });
   }
   if (!list.length) return (box.innerHTML = '<p style="color:var(--danger)">Aucun fichier .csv ou .txt trouvé.</p>');
-  const rows = list.map((f) => ({ ...f, title: fileTitle(f.name), state: 'En attente', done: 0, total: 0 }));
+  const rows = list.map((f) => ({ ...f, title: fileTitle(f.name), state: 'En attente', done: 0, total: 0, task: startTask(fileTitle(f.name)) }));
   const render = () => {
-    box.innerHTML = String(html`<h2 style="margin-bottom:12px">Import de ${plural(rows.length, 'fichier')}</h2>${rows.map((r) => html`<div class="batch-row"><b class="ellipsis">${isLikedFile(r.name) ? '❤ ' : ''}${r.title}</b><span class="muted">${r.state}</span><div class="progress-bar"><div style="width:${r.total ? Math.round((r.done / r.total) * 100) : r.state.startsWith('✓') ? 100 : 0}%"></div></div></div>`)}`);
+    if (ctx.alive()) box.innerHTML = String(html`<h2 style="margin-bottom:12px">Import de ${plural(rows.length, 'fichier')}</h2>${rows.map((r) => html`<div class="batch-row"><b class="ellipsis">${isLikedFile(r.name) ? '❤ ' : ''}${r.title}</b><span class="muted">${r.state}</span><div class="progress-bar"><div style="width:${r.total ? Math.round((r.done / r.total) * 100) : r.state.startsWith('✓') ? 100 : 0}%"></div></div></div>`)}`);
   };
   render();
   // Deux fichiers à la fois (le serveur cherche déjà 6 titres en parallèle par fichier)
   let cursor = 0;
   const worker = async () => {
-    while (cursor < rows.length && ctx.alive()) {
+    while (cursor < rows.length) {
       const r = rows[cursor++];
       try {
         r.state = 'Lecture…';
         render();
-        let job = await api('/api/import', { method: 'POST', body: { input: await r.read(), name: r.title } });
-        while (job.status === 'running' || !job.status) {
-          await new Promise((res) => setTimeout(res, 1000));
-          job = await api(`/api/import/${job.id}`);
-          Object.assign(r, { done: job.done, total: job.total, state: `Recherche des titres… ${job.done}/${job.total}` });
+        const job = await followImport(await api('/api/import', { method: 'POST', body: { input: await r.read(), name: r.title } }), r.task, (j) => {
+          Object.assign(r, { done: j.done, total: j.total, state: `Recherche des titres… ${j.done}/${j.total}` });
           render();
-        }
-        if (job.status === 'error') throw new Error(job.error);
+        });
         if (isLikedFile(r.name)) {
           const n = await likeMany(job.tracks);
           importReport(job, null, 'Titres likés');
           r.state = `✓ ${plural(n, 'titre')} ajouté${n > 1 ? 's' : ''} aux Titres likés`;
         } else {
-          const np = await importPlaylist(r.title, job.tracks, '', { source: { platform: 'Fichier', url: null, owner: null } });
+          const np = await importPlaylist(r.title, job.tracks, '', { source: { platform: 'Fichier', url: null, owner: null }, missing: job.unmatched });
+          r.task.set({ href: `#/playlist/${np.id}` });
           importReport(job, np.id, np.name);
           r.state = `✓ ${np.updated ? `Mise à jour, ${np.added} nouveau${np.added > 1 ? 'x' : ''} titre${np.added > 1 ? 's' : ''}` : plural(job.tracks.length, 'titre')}${job.unmatched.length ? ` (${job.unmatched.length} introuvable${job.unmatched.length > 1 ? 's' : ''})` : ''}`;
         }
+        r.task.set({ state: 'ok', text: r.state.replace(/^✓ /, '') });
       } catch (e) {
         r.state = '✗ ' + e.message;
+        r.task.set({ state: 'err', text: e.message });
       }
       render();
     }
   };
   await Promise.all([worker(), worker()]);
-  if (ctx.alive()) toast('Import terminé');
+  toast('Import terminé');
 }
 
 // Fond animé de la party : style et couleur choisis par l'hôte (Paramètres du profil : partyBg)
@@ -513,7 +527,7 @@ export async function settings(el) {
     ${isNative ? '' : html`<div class="settings-row"><div><b>Lancer Boombox au démarrage de l’ordinateur</b><p>Le serveur démarre tout seul avec l’ordinateur : ton téléphone peut lire et télécommander dès que le PC est allumé, et l'appli s'ouvre instantanément.</p><label class="row-flex" style="font-size:13px;gap:8px;margin-top:6px"><input type="checkbox" id="s-autostart-win"> Ouvrir aussi la fenêtre Boombox</label></div><label class="switch"><input type="checkbox" id="s-autostart"><span></span></label></div><div class="settings-row" id="s-quit" hidden><div><b>Quitter Boombox</b><p>Arrête le serveur sur ce Mac (la musique s’arrête et le téléphone ne peut plus lire par cet ordinateur). Il redémarre à la prochaine ouverture de Boombox.</p></div><button class="btn ghost">Quitter</button></div>`}
     ${!isNative && /^(localhost|127\.0\.0\.1)$/.test(location.hostname) ? html`<div class="settings-row" id="s-hw"><div><b>Accélération matérielle</b><p>La carte graphique dessine Boombox : défilement et animations à la fréquence de ton écran (144 Hz, 165 Hz…). Coupe-la si l'affichage clignote ou bugue. Prend effet à la prochaine ouverture de Boombox (navigateur fermé).</p></div><label class="switch"><input type="checkbox" id="s-hwaccel" checked><span></span></label></div>
     <div class="settings-row" id="s-dldir"><div style="min-width:0"><b>Dossier des téléchargements</b><p class="ellipsis">…</p></div><button class="btn ghost">Changer</button></div>` : ''}
-    ${isNative ? '' : html`<div class="settings-row"><div><b>Pré-télécharger mes titres likés</b><p>En arrière-plan, quand rien ne joue : tes likes démarrent instantanément et Boombox sollicite beaucoup moins YouTube. Utilise jusqu'à 4 Go sur ce PC.</p><p class="muted" id="s-pre-status" style="font-size:12px"></p></div><label class="switch"><input type="checkbox" id="s-predownload" ${setting('predownload', true) ? 'checked' : ''}><span></span></label></div>`}
+    ${isNative ? '' : html`<div class="settings-row"><div><b>Pré-télécharger mes titres likés et mes playlists importées</b><p>En arrière-plan, quand rien ne joue : tes sons démarrent instantanément et Boombox sollicite beaucoup moins YouTube. Utilise jusqu'à 4 Go sur ce PC.</p><p class="muted" id="s-pre-status" style="font-size:12px"></p></div><label class="switch"><input type="checkbox" id="s-predownload" ${setting('predownload', true) ? 'checked' : ''}><span></span></label></div>`}
     <div class="settings-row"><div><b>Notifications</b><p>Nouvelles sorties des artistes que tu suis (au plus une toutes les 6 heures) et rappels de tes concerts favoris (★), la veille et le jour même.</p></div><label class="switch"><input type="checkbox" id="s-alerts" ${setting('releaseAlerts', true) && (isNative || (typeof Notification !== 'undefined' && Notification.permission === 'granted')) ? 'checked' : ''}><span></span></label></div>
     <div class="settings-row"><div><b>Titres masqués</b><p>${plural(setting('banned', []).length, 'titre')} que tu as choisi de ne plus entendre (menu ⋯ → « Ne plus proposer »).</p></div>${setting('banned', []).length ? html`<button class="btn ghost" id="s-unban">Tout réautoriser</button>` : ''}</div>
     <div class="settings-row"><div><b>Moteur de lecture</b><p>${st.ytdlp ? '✅ yt-dlp détecté : lecture audio directe disponible (écran éteint sur mobile, contrôles sur l’écran de verrouillage).' : 'Lecteur YouTube intégré. Installe yt-dlp pour l’audio direct (lecture écran éteint sur téléphone) — voir README.'}</p></div>
@@ -631,9 +645,9 @@ export async function settings(el) {
     show();
     el.querySelector('#s-predownload').onchange = async (e) => {
       await saveSettings({ predownload: e.target.checked });
-      if (e.target.checked) await api('/api/predownload', { method: 'POST', body: { ids: state.library.liked.map((t) => ({ id: t.id, t: t.title, a: (t.artists || []).map((x) => x.name).join(', '), d: Math.round(t.duration || 0) })) } }).catch(() => {});
+      if (e.target.checked) resetPredownload();
       else await api('/api/predownload', { method: 'POST', body: { ids: [] } }).catch(() => {});
-      toast(e.target.checked ? 'Pré-téléchargement des likes activé' : 'Pré-téléchargement arrêté');
+      toast(e.target.checked ? 'Pré-téléchargement activé' : 'Pré-téléchargement arrêté');
       show();
     };
   }

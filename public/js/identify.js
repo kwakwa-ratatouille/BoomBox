@@ -60,16 +60,21 @@ export function shareQuery(text) {
   if (m) return `${m[1]} ${m[2]}`.replace(/["«»“”]/g, '').trim();
   return t.replace(/[,.]?\s*(?:avec|with|on|sur)\s+shazam.*$/i, '').replace(/["«»“”]/g, '').trim().slice(0, 120);
 }
+// Lien d'un son (TikTok, Spotify…) ou texte « titre artiste » (Shazam) : panneau « liker / choisir une playlist ».
+// Lien de playlist : page d'import.
+export async function receiveShare(text) {
+  const { soundLink, openShared } = await import('./share-in.js');
+  const url = soundLink(text);
+  if (url) return openShared(url);
+  const other = String(text || '').match(/https?:\/\/\S+/)?.[0];
+  if (other && /(spotify|deezer)\.com.*\/(playlist|album)\/|youtu.*[?&]list=/i.test(other)) return void (location.hash = `#/import?url=${encodeURIComponent(other)}`);
+  const q = shareQuery(text);
+  if (q) openShared(q);
+}
 export function setupShareTarget() {
   const P = window.Capacitor?.Plugins?.BoomboxNative;
   if (window.Capacitor?.getPlatform?.() !== 'android' || !P) return;
-  const go = (text) => {
-    const q = shareQuery(text);
-    if (!q) return;
-    document.querySelector('.idf-sheet')?.remove();
-    location.hash = `#/search?q=${encodeURIComponent(q)}`;
-    toast(`🎵 « ${q} » : choisis le son pour l’écouter`, { timeout: 5000 });
-  };
+  const go = receiveShare;
   P.addListener?.('shared', (e) => go(e?.text));
   P.takeShared?.().then((r) => r?.text && go(r.text)).catch(() => {});
 }

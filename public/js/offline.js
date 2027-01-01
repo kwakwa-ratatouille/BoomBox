@@ -62,6 +62,17 @@ export const offline = {
     this.sync();
   },
 
+  // Avancement pour la page « Téléchargements »
+  why: '',
+  current: null,
+  progress() {
+    if (!this.ready || !this._want) return null;
+    let done = 0;
+    for (const id of this._want.keys()) if (this.downloaded.has(id)) done++;
+    const total = this._want.size;
+    return { total, done, left: total - done, active: this.running && total > done, current: this._want.get(this.current) || null, why: total > done && !this.running ? this.why : '' };
+  },
+
   refreshSet() {
     this.downloaded = new Set(Object.keys(this.media.audioIndex));
     // Même son gardé sous un autre identifiant : compté comme téléchargé
@@ -143,14 +154,21 @@ export const offline = {
 
   // Télécharge ce qui manque (en Wi-Fi seulement si l'option est active), dans la limite d'espace
   sync() {
-    if (!this.ready || !this.media.net.connected) return;
+    if (!this.ready) return;
+    const stop = (why) => {
+      this._want ||= this.wanted();
+      this.why = why;
+      this.refreshSet();
+      document.dispatchEvent(new Event('activity'));
+    };
+    if (!this.media.net.connected) return stop('Hors ligne, ça reprendra avec le réseau');
     // Liste « les plus écoutés » mise à jour au plus toutes les 6 h
     if (Date.now() - (this._smartAt || 0) > 6 * 3600e3) {
       this._smartAt = Date.now();
       this.refreshSmart().then(() => this.sync()).catch(() => {});
     }
     // Par défaut : aussi en 4G/5G (sinon les sons ne sont pas prêts hors connexion)
-    if (setting('offlineWifiOnly', false) && !this.media.net.wifi) return;
+    if (setting('offlineWifiOnly', false) && !this.media.net.wifi) return stop('En attente du Wi-Fi (réglage « Wi-Fi seulement »)');
     const want = this.wanted();
     this._want = want;
     for (const t of want.values()) this.media.rememberMeta?.(t);
@@ -180,17 +198,24 @@ export const offline = {
   async pump() {
     if (this.running) return;
     this.running = true;
+    this.why = '';
     localStorage.setItem('boombox.storageLimit', String(this.limitBytes()));
     let done = 0;
     let fails = 0;
     while (this.queue.length && this.media.net.connected) {
       // Sans PC joignable, la récupération directe est souvent bloquée par YouTube : on n'insiste pas
-      if (!this.media.getRelay() && fails >= 3) break;
+      if (!this.media.getRelay() && fails >= 3) {
+        this.why = 'YouTube bloque le téléchargement direct. Allume Boombox sur ton PC pour que ça reprenne';
+        break;
+      }
       if (this.media.storageUsed() > this.limitBytes() * 0.97) {
+        this.why = 'Limite d’espace atteinte, augmente-la dans les Paramètres';
         toast('Limite d’espace atteinte : augmente-la dans les Paramètres pour tout télécharger');
         break;
       }
       const id = this.queue.shift();
+      this.current = id;
+      document.dispatchEvent(new Event('activity'));
       try {
         await this.media.downloadAudio(id, { keep: true });
         const t = this._want?.get(id);
@@ -204,7 +229,11 @@ export const offline = {
       }
     }
     this.running = false;
+    this.current = null;
+    if (!this.why && !this.media.net.connected) this.why = 'Hors ligne, ça reprendra avec le réseau';
+    if (!this.why && fails) this.why = 'Certains sons n’ont pas pu être téléchargés, nouvel essai plus tard';
     this.refreshSet();
+    document.dispatchEvent(new Event('activity'));
     document.dispatchEvent(new Event('offline-progress'));
   },
 

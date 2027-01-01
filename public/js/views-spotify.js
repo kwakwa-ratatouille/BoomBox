@@ -1,6 +1,7 @@
 // Profils Spotify : recherche par nom, page du profil avec ses playlists publiques, ajout dans ma bibliothèque
 // (déjà ajoutée : elle est mise à jour, jamais en double ; la playlist ajoutée devient la mienne, liée à sa source : ses nouveaux titres arrivent tout seuls).
 import { html, icon, toast, plural, esc } from './ui.js';
+import { startTask, followImport } from './activity.js';
 import { api, importPlaylist, findImported } from './state.js';
 
 // Cartes « Profils Spotify » pour la recherche
@@ -10,20 +11,21 @@ export const spotifyUserCards = (users) =>
     <div class="card-title">${u.name}</div><div class="card-sub">Profil Spotify</div></a>`)}</div>`;
 
 // Importe une playlist Spotify et la crée dans ma bibliothèque (sans passer par l'aperçu)
-async function addPlaylist(pl, owner) {
-  const job0 = await api('/api/import', { method: 'POST', body: { input: pl.url } });
-  let job = job0;
-  const t0 = Date.now();
-  while (job.status !== 'done' && job.status !== 'error' && Date.now() - t0 < 10 * 60e3) {
-    await new Promise((r) => setTimeout(r, 1200));
-    job = await api(`/api/import/${job0.id}`).catch(() => job);
+async function addPlaylist(pl, owner, task = startTask(pl.name)) {
+  try {
+    const job = await followImport(await api('/api/import', { method: 'POST', body: { input: pl.url } }), task);
+    const p = await importPlaylist(job.name || pl.name, job.tracks, job.description || `Playlist de ${owner}`, {
+      cover: job.cover || pl.cover,
+      source: { platform: 'Spotify', url: pl.url, owner: job.owner || owner },
+      missing: job.unmatched,
+    });
+    const missing = job.unmatched?.length || 0;
+    task.set({ state: 'ok', name: p.name, href: `#/playlist/${p.id}`, text: `${p.updated ? (p.added ? `${plural(p.added, 'nouveau titre')}` : 'Déjà à jour') : plural(p.added, 'titre')}${missing ? `, ${missing} introuvable${missing > 1 ? 's' : ''}` : ''}` });
+    return { p, n: p.added, missing };
+  } catch (e) {
+    task.set({ state: 'err', text: e.message });
+    throw e;
   }
-  if (job.status !== 'done') throw new Error(job.error || 'Import impossible');
-  const p = await importPlaylist(job.name || pl.name, job.tracks, job.description || `Playlist de ${owner}`, {
-    cover: job.cover || pl.cover,
-    source: { platform: 'Spotify', url: pl.url, owner: job.owner || owner },
-  });
-  return { p, n: p.added, missing: job.unmatched?.length || 0 };
 }
 
 export async function spotifyUserPage(el, { id }, ctx) {
@@ -54,12 +56,12 @@ export async function spotifyUserPage(el, { id }, ctx) {
         : html`<p class="muted">Aucune playlist publique sur ce profil.</p>`}
         <p class="muted" style="font-size:12px;margin-top:12px">Les playlists ajoutées deviennent les tiennes (modifiables) et restent liées à Spotify : les nouveaux titres arrivent tout seuls. Spotify n'affiche que ses 10 premières playlists publiques.</p>
       </section></div>`);
-    const add = async (pl) => {
+    const add = async (pl, task) => {
       if (busy.has(pl.id)) return;
       busy.add(pl.id);
       render();
       try {
-        const r = await addPlaylist(pl, u.name);
+        const r = await addPlaylist(pl, u.name, task);
         toast(`« ${r.p.name} » ${r.p.updated ? (r.n ? `mise à jour : ${plural(r.n, 'nouveau titre')}` : 'est déjà à jour') : `ajoutée : ${plural(r.n, 'titre')}`}${r.missing ? ` (${r.missing} introuvables)` : ''}`, { action: 'Ouvrir', onAction: () => (location.hash = `#/playlist/${r.p.id}`) });
       } catch (e) {
         toast(`${pl.name} : ${e.message}`);
@@ -70,7 +72,8 @@ export async function spotifyUserPage(el, { id }, ctx) {
     el.querySelectorAll('[data-add]').forEach((b) => (b.onclick = () => add(u.playlists.find((p) => p.id === b.dataset.add))));
     el.querySelector('#sp-all')?.addEventListener('click', async () => {
       toast(`Import de ${plural(u.playlists.length, 'playlist')}…`);
-      for (const pl of u.playlists) await add(pl);
+      const list = u.playlists.filter((pl) => !busy.has(pl.id)).map((pl) => [pl, startTask(pl.name)]);
+      for (const [pl, task] of list) await add(pl, task);
     });
   };
   render();

@@ -1,5 +1,17 @@
 [
   {
+    "version": "2027.0101.1412",
+    "title": "Téléchargements visibles et partage depuis TikTok",
+    "items": [
+      "Nouvelle page Téléchargements : où en sont tes imports et tes sons, playlist par playlist. Un anneau apparaît en haut pendant que ça travaille.",
+      "Un import continue même si tu quittes la page.",
+      "Un son introuvable retrouvé une fois est ajouté dans toutes les playlists où il manquait.",
+      "Dans TikTok, touche Partager puis Boombox (Android), ou colle le lien dans la recherche : tu likes le son ou tu choisis une playlist.",
+      "Bouton + pour ajouter un son en un geste, menu ⋯ plus gros, et toucher le nom de l’artiste dans une liste lance le son au lieu d’ouvrir sa page."
+    ],
+    "date": "2027-01-01"
+  },
+  {
     "version": "2026.1231.2351",
     "title": "Téléphone : plus de sons retéléchargés pour rien",
     "items": [

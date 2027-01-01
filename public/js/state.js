@@ -430,6 +430,7 @@ export async function createPlaylist(name, tracks = [], description = '', extra 
     createdAt: Date.now(),
     ...(extra.cover ? { cover: extra.cover } : {}),
     ...(extra.source ? { source: extra.source } : {}),
+    ...(extra.missing ? { syncMissing: extra.missing } : {}),
     ...(extra.banner ? { banner: extra.banner } : {}),
     ...(extra.playCounts ? { playCounts: extra.playCounts } : {}),
     ...(extra.topYear ? { topYear: extra.topYear } : {}),
@@ -440,6 +441,18 @@ export async function createPlaylist(name, tracks = [], description = '', extra 
   // Option (activée par défaut) : tout titre ajouté à une playlist est aussi liké
   if (uniq.length && setting('autoLike', true) && setting('likeSavedPlaylists', true)) likeMany(uniq).catch(() => {});
   return { id: ref.id, ...p };
+}
+
+// ---------- Sons introuvables ----------
+// Clé d'un titre introuvable (« Artiste - Titre »), la même dans toutes les playlists
+export const missKey = (label) => String(label || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
+// Titres déjà retrouvés une fois (missing.js) : remis tout seuls dans les imports suivants
+export function splitKnown(missing = []) {
+  const known = setting('foundTracks', {});
+  const found = [];
+  const still = [];
+  for (const m of missing) known[missKey(m)] ? found.push(known[missKey(m)]) : still.push(m);
+  return { found, still };
 }
 
 // ---------- Import sans doublon ----------
@@ -477,16 +490,21 @@ const missingIn = (p, tracks) => {
 };
 // Import d'une playlist : créée la première fois, puis seulement mise à jour (nouveaux titres, image, lien)
 export async function importPlaylist(name, tracks, description = '', extra = {}) {
+  if (extra.missing) {
+    const k = splitKnown(extra.missing);
+    tracks = [...tracks, ...k.found];
+    extra = { ...extra, missing: k.still };
+  }
   const cur = findImported({ url: extra.source?.url, name, tracks });
   if (!cur) return { ...(await createPlaylist(name, tracks, description, extra)), updated: false, added: tracks.length };
   const fresh = missingIn(cur, tracks);
   const added = fresh.length ? await addToPlaylist(cur.id, fresh, { quiet: true }) : 0;
-  const patch = { ...newCover(cur, extra.cover), ...(extra.source?.url && !cur.source?.url ? { source: extra.source } : {}), ...(description && !cur.description ? { description: String(description).slice(0, 500) } : {}) };
+  const patch = { ...newCover(cur, extra.cover), ...(extra.missing ? { syncMissing: extra.missing } : {}), ...(extra.source?.url && !cur.source?.url ? { source: extra.source } : {}), ...(description && !cur.description ? { description: String(description).slice(0, 500) } : {}) };
   if (Object.keys(patch).length) await updatePlaylist(cur.id, patch);
   return { ...cur, ...patch, updated: true, added };
 }
 
-export async function addToPlaylist(playlistId, tracks, { quiet = false } = {}) {
+export async function addToPlaylist(playlistId, tracks, { quiet = false, heal = true } = {}) {
   const pl = state.library.playlists.find((p) => p.id === playlistId);
   if (!pl) return;
   const have = new Set(pl.tracks.map((t) => t.id));
@@ -495,6 +513,7 @@ export async function addToPlaylist(playlistId, tracks, { quiet = false } = {}) 
   const maxPos = pl.tracks.length ? Math.max(...raw.items.filter((i) => i.playlistId === playlistId).map((i) => i.pos)) : -1;
   if (fresh.length) await batched(itemOps(playlistId, fresh, maxPos + 1));
   if (fresh.length && setting('autoLike', true)) likeMany(fresh).catch(() => {});
+  if (fresh.length && heal) emit('added', { playlistId, tracks: fresh }); // manquait ailleurs ? (missing.js)
   if (quiet) return fresh.length;
   if (fresh.length) toast(`Ajouté à ${pl.name}${dupes ? ` (${dupes} déjà présent${dupes > 1 ? 's' : ''})` : ''}`);
   else toast(`Déjà dans ${pl.name}`);

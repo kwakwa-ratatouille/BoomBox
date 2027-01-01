@@ -10,6 +10,21 @@ async function fetchText(url) {
   return { text: await r.text(), url: r.url };
 }
 
+// Son utilisé par une vidéo TikTok (lien court vm.tiktok.com compris), lu dans sa page publique
+const jstr = (s) => JSON.parse(`"${s}"`);
+async function tiktokSound(url) {
+  const { text, url: final } = await fetchText(url);
+  // Lien mort ou privé : TikTok renvoie vers son accueil, dont le son n'a rien à voir
+  if (!/\/(video|photo|music)\//.test(final || url)) throw new Error('Ce lien TikTok ne mène pas à une vidéo.');
+  const block = text.match(/"music":\{"id":"\d+","title":"(?:[^"\\]|\\.)*"[\s\S]{0,6000}/)?.[0];
+  const title = block && jstr(block.match(/"title":"((?:[^"\\]|\\.)*)"/)[1]).trim();
+  const artist = jstr(block?.match(/"authorName":"((?:[^"\\]|\\.)*)"/)?.[1] || '').trim();
+  if (!title) throw new Error('TikTok ne donne pas le son de cette vidéo. Tape son titre.');
+  // « son original » : enregistré par un compte, TikTok ne dit pas de quelle musique il s'agit
+  if (/^(original sound|son original|sonido original|originalton|suono originale|som original|оригинальный звук)\b/i.test(title)) throw new Error(`Cette vidéo utilise un « son original »${artist ? ` de ${artist}` : ''}. TikTok ne dit pas quelle musique c’est, tape son titre si tu le connais.`);
+  return { title, artist };
+}
+
 export async function resolveInput(input) {
   let s = String(input || '').trim().slice(0, 500);
   if (!s) throw new Error('Rien à chercher');
@@ -20,6 +35,13 @@ export async function resolveInput(input) {
     if (/spotify\.link|page\.link|link\.deezer|dzr\.page|youtu\.be/i.test(url) && !/youtu\.be\/[\w-]{11}/.test(url)) url = (await fetchText(url)).url;
     const u = new URL(url);
 
+    if (/(^|\.)tiktok\.com$/.test(u.hostname)) {
+      const t = await tiktokSound(url);
+      const hit = await matchTrack(t);
+      if (!hit) throw new Error(`« ${t.title} » de ${t.artist} est introuvable sur YouTube Music.`);
+      return hit;
+    }
+    if (/(^|\.)instagram\.com$/.test(u.hostname)) throw new Error('Instagram ne donne pas le son sans compte. Tape son titre.');
     if (/soundcloud\.com$/.test(u.hostname)) return (await import('./soundcloud.js')).scResolve(url);
     if (/spotify\.com$/.test(u.hostname)) {
       const id = u.pathname.match(/track\/([A-Za-z0-9]+)/)?.[1];
