@@ -351,10 +351,11 @@ export function predownload(list) {
   if (!pre.running && ytDlpPath) runPre();
   return predownloadStatus();
 }
-export const predownloadStatus = () => ({ queued: pre.queue.length, total: pre.total || 0, cached: (pre.cached || 0) + pre.done, failed: pre.failed, sizeMB: Math.round(cacheSize() / 1048576), maxMB: Math.round(CACHE_MAX / 1048576), running: pre.running, current: pre.current || null, waiting: pre.running && Date.now() - lastStream < 20e3 });
+export const predownloadStatus = () => ({ queued: pre.queue.length, total: pre.total || 0, cached: (pre.cached || 0) + pre.done, failed: pre.failed, sizeMB: Math.round(cacheSize() / 1048576), maxMB: Math.round(CACHE_MAX / 1048576), running: pre.running && !pre.resting, current: pre.current || null, waiting: pre.running && Date.now() - lastStream < 20e3 });
 // Sons déjà dans le cache du PC (avancement par playlist)
 export const cachedIds = () => (fs.existsSync(AUDIO_DIR) ? fs.readdirSync(AUDIO_DIR).filter((f) => /^[\w-]{11}\.m4a$/.test(f)).map((f) => f.slice(0, 11)) : []).concat([...pre.own]);
 async function runPre() {
+  let bad = 0;
   pre.running = true;
   while (pre.queue.length) {
     if (Date.now() - lastStream < 20e3) {
@@ -372,10 +373,19 @@ async function runPre() {
       pre.current = id;
       await download(id);
       pre.done++;
+      bad = 0;
     } catch {
       pre.failed++;
+      bad++;
     }
     pre.current = null;
+    // Plusieurs échecs de suite : YouTube bloque sans doute la connexion. Insister prolonge le blocage, on attend 15 min
+    if (bad >= 3) {
+      bad = 0;
+      pre.resting = true;
+      await new Promise((r) => setTimeout(r, 15 * 60e3));
+      pre.resting = false;
+    }
     await new Promise((r) => setTimeout(r, 4000)); // doucement, pour ne pas se faire bloquer par YouTube
   }
   pre.running = false;
